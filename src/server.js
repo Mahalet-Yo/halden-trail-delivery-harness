@@ -2,7 +2,9 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { describe, submitOrder, orderStatus, deliver } from './harness.js';
-import { state, log } from './store.js';
+import { state, log, save } from './store.js';
+
+const inflight = new Map(); // webhook-id -> Promise of the first response
 
 const PORT = Number(process.env.PORT || 8787);
 const SECRET = process.env.SIMHOURS_SECRET || '';
@@ -24,19 +26,34 @@ const TOOLS = [
   },
 ];
 
+const safeEq = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+// Keys to try for HMAC: the raw secret, and for "whsec_<base64>" (Standard Webhooks) the decoded bytes.
+const KEYS = SECRET ? [Buffer.from(SECRET), ...(SECRET.startsWith('whsec_') ? [Buffer.from(SECRET.slice(6), 'base64')] : [])] : [];
+const fresh = (t) => Math.abs(Date.now() / 1000 - Number(t)) <= MAX_SKEW;
+
 function verify(req, raw) {
   if (!SECRET) return null; // local development only
-  const auth = req.headers.authorization || '';
-  const okBearer = auth.length === SECRET.length + 7 && crypto.timingSafeEqual(Buffer.from(auth), Buffer.from(`Bearer ${SECRET}`));
-  if (!okBearer) return 'bad bearer token';
+  const auth = String(req.headers.authorization || '');
+  // Scheme A: Standard Webhooks headers (webhook-id / webhook-timestamp / webhook-signature: "v1,<base64>").
+  const wid = req.headers['webhook-id'], wts = req.headers['webhook-timestamp'], wsig = String(req.headers['webhook-signature'] || '');
+  if (wid && wts && wsig) {
+    if (!/^\d+$/.test(String(wts)) || !fresh(wts)) return 'stale signature';
+    const sigs = wsig.split(' ').map((x) => x.split(',')).filter(([v]) => v === 'v1').map(([, b]) => b);
+    for (const k of KEYS) {
+      const mac = crypto.createHmac('sha256', k).update(`${wid}.${wts}.${raw}`).digest();
+      if (sigs.some((b) => safeEq(mac.toString('base64'), b) || safeEq(mac.toString('hex'), b.toLowerCase()))) return null;
+    }
+    return 'bad signature';
+  }
+  // Scheme B: Bearer secret + X-SimHours-Signature: t=<unix>,v1=<hex HMAC of "<t>.<body>">.
+  if (!safeEq(auth, `Bearer ${SECRET}`)) return 'bad bearer token';
   const sig = String(req.headers['x-simhours-signature'] || '');
   const t = (sig.match(/t=(\d+)/) || [])[1];
   const v1 = (sig.match(/v1=([0-9a-f]+)/i) || [])[1];
   if (!t || !v1) return 'missing signature';
-  if (Math.abs(Date.now() / 1000 - Number(t)) > MAX_SKEW) return 'stale signature';
-  const expect = crypto.createHmac('sha256', SECRET).update(`${t}.${raw}`).digest('hex');
-  if (expect.length !== v1.length || !crypto.timingSafeEqual(Buffer.from(expect), Buffer.from(v1.toLowerCase()))) return 'bad signature';
-  return null;
+  if (!fresh(t)) return 'stale signature';
+  for (const k of KEYS) if (safeEq(crypto.createHmac('sha256', k).update(`${t}.${raw}`).digest('hex'), v1.toLowerCase())) return null;
+  return 'bad signature';
 }
 
 async function handleRpc(msg) {
@@ -76,11 +93,28 @@ const server = http.createServer(async (req, res) => {
   const bad = verify(req, raw);
   if (bad) { log('frontdoor.jsonl', { rejected: bad }); res.writeHead(401, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: bad })); }
   let body; try { body = JSON.parse(raw); } catch { res.writeHead(400); return res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } })); }
-  const msgs = Array.isArray(body) ? body : [body];
-  const outs = (await Promise.all(msgs.map(handleRpc))).filter(Boolean);
-  if (!outs.length) { res.writeHead(202); return res.end(); }
+  // A retry re-sends the same webhook-id with a new timestamp and signature: verify it, then answer with
+  // the first result instead of acting twice. In-flight retries wait for the first attempt.
+  const wid = req.headers['webhook-id'] ? String(req.headers['webhook-id']) : null;
+  let out;
+  if (wid && state.webhooks?.[wid]) { out = state.webhooks[wid]; log('frontdoor.jsonl', { duplicate_webhook: wid }); }
+  else if (wid && inflight.has(wid)) { out = await inflight.get(wid); log('frontdoor.jsonl', { duplicate_webhook_inflight: wid }); }
+  else {
+    const work = (async () => {
+      const msgs = Array.isArray(body) ? body : [body];
+      const outs = (await Promise.all(msgs.map(handleRpc))).filter(Boolean);
+      return outs.length ? { status: 200, body: Array.isArray(body) ? outs : outs[0] } : { status: 202 };
+    })();
+    if (wid) inflight.set(wid, work);
+    try { out = await work; } finally { if (wid) inflight.delete(wid); }
+    if (wid) { (state.webhooks ||= {})[wid] = out; save(); }
+  }
+  if (out.status === 202) { res.writeHead(202); return res.end(); }
+  // Echo the caller's JSON-RPC id on a replayed response (the retry may carry a new id).
+  let resBody = out.body;
+  if (!Array.isArray(body) && body && 'id' in body && resBody && !Array.isArray(resBody)) resBody = { ...resBody, id: body.id };
   res.writeHead(200, { 'content-type': 'application/json' });
-  res.end(JSON.stringify(Array.isArray(body) ? outs : outs[0]));
+  res.end(JSON.stringify(resBody));
 });
 server.requestTimeout = 0; server.headersTimeout = 0;
 server.listen(PORT, () => console.log(`front door on http://localhost:${PORT}/mcp  (auth ${SECRET ? 'on' : 'OFF - set SIMHOURS_SECRET'})`));
