@@ -65,4 +65,8 @@ const server = http.createServer(async (req, res) => {
 server.requestTimeout = 0; server.headersTimeout = 0;
 server.listen(PORT, () => console.log(`front door on http://localhost:${PORT}/mcp  (signing ${SECRET ? 'on' : 'OFF'}${RELAY_KEY ? ', relay on' : ''})`));
 if (RELAY_KEY) startRelay(RELAY_KEY);
-setTimeout(() => recoverFailed().catch((e) => log('errors.jsonl', { where: 'recover', error: e.message })), 3000);
+// Finish deliveries that failed (after a restart, and every minute while running).
+let recovering = false;
+const recover = () => { if (recovering) return; recovering = true; recoverFailed().catch((e) => log('errors.jsonl', { where: 'recover', error: e.message })).finally(() => { recovering = false; }); };
+setTimeout(recover, 3000);
+setInterval(recover, 60000).unref();

@@ -31,10 +31,18 @@ export function policyV2(changes = {}) {
 export const r2 = (x) => Math.round((x + Number.EPSILON) * 100) / 100;
 export const money = (x) => `$${r2(x).toFixed(2)}`;
 
+// Days are counted on the store's calendar (US Eastern): a time with its own offset keeps its
+// local date; a UTC time is converted. Day 0 is the delivery date.
+const TZ = process.env.STORE_TZ || 'America/New_York';
+const tzDate = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+export function localDate(s) {
+  const str = String(s);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  if (/^\d{4}-\d{2}-\d{2}T[^Z]*[+-]\d{2}:?\d{2}$/.test(str)) return str.slice(0, 10);
+  return tzDate.format(new Date(str));
+}
 export function dayNumber(deliveredOn, now) {
-  const d = new Date(deliveredOn), n = new Date(now);
-  const a = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-  const b = Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate());
+  const a = Date.parse(localDate(deliveredOn) + 'T00:00:00Z'), b = Date.parse(localDate(now) + 'T00:00:00Z');
   return Math.round((b - a) / 86400000);
 }
 

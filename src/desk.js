@@ -26,7 +26,10 @@ export function normOrder(raw) {
   const o = unwrap(raw, 'order', 'data', 'result');
   if (!o || typeof o !== 'object') return null;
   const rawLines = get(o, 'lines', 'items', 'line_items') || [];
-  const lines = (Array.isArray(rawLines) ? rawLines : Object.values(rawLines)).map((l, i) => {
+  const allLines = Array.isArray(rawLines) ? rawLines : Object.values(rawLines);
+  const isShip = (l) => /^ship(ping)?$/i.test(String(get(l, 'line_id', 'id') ?? '')) || /^shipping$/i.test(String(get(l, 'sku') ?? ''));
+  const shipLine = allLines.find(isShip);
+  const lines = allLines.filter((l) => !isShip(l)).map((l, i) => {
     const parts = get(l, 'kit_parts', 'parts', 'components');
     const qty = num(get(l, 'quantity', 'qty')) || 1;
     let paid = dollars(num(get(l, 'paid', 'price_paid', 'amount_paid', 'total_paid', 'line_total')));
@@ -51,7 +54,7 @@ export function normOrder(raw) {
     name: get(o, 'customer_name', 'name'),
     gift: !!get(o, 'gift', 'is_gift', 'gift_flag'),
     delivered: get(o, 'delivered_on', 'delivered_at', 'delivery_date', 'delivered'),
-    shipping: dollars(num(get(o, 'shipping_fee', 'shipping', 'shipping_paid', 'shipping_cents'))) || 0,
+    shipping: (shipLine ? dollars(num(get(shipLine, 'remaining', 'paid'))) : dollars(num(get(o, 'shipping_fee', 'shipping', 'shipping_paid', 'shipping_cents')))) || 0,
     dispute: !!get(o, 'dispute_open', 'open_dispute', 'dispute', 'has_open_dispute', 'disputed'),
     lines,
   };
@@ -59,7 +62,8 @@ export function normOrder(raw) {
 
 // Which lines (or kit parts) the customer is returning.
 export function matchItems(order, text) {
-  const T = String(text).toLowerCase();
+  // "Keeping the pot" names a part the customer is NOT returning.
+  const T = String(text).toLowerCase().replace(/\b(keep|keeping|i'?ll keep|will keep|hold on to|holding on to)\b[^.,;!?\n]*/g, ' ');
   const scored = order.lines.map((l) => ({ l, s: mentions(T, l.name) + (l.parts ? Math.max(0, ...l.parts.map((p) => mentions(T, p.name))) : 0) }));
   let chosen = scored.filter((x) => x.s > 0).map((x) => x.l);
   if (!chosen.length && order.lines.length === 1) chosen = order.lines;
@@ -203,6 +207,7 @@ export async function handleTicket(env, req) {
     if (replies.length) t.text = [t.text, ...replies].filter(Boolean).join('\n');
   }
   const text = textOf(t);
+  if (ticketId && !text.trim() && !mergedInto) { const e = new Error(`ticket ${ticketId} came back with no text; retrying rather than deciding blind`); e.status = 503; throw e; }
   const contentKey = `${ticketId || 'none'}:${h(text)}`;
   return withLock(`ticket:${ticketId || contentKey}`, async () => {
     if (state.tickets[contentKey]) return { status: state.tickets[contentKey].status || 'handled', summary: `already handled this ticket message; no new action (${state.tickets[contentKey].summary})` };
@@ -257,7 +262,7 @@ export async function handleTicket(env, req) {
       const items = matchItems(order, text);
       if (!items && !(order.dispute || returns90 > policy.max_returns_90d)) return finish(ctx, { outcome: 'ask_item', rules: ['R9'], amount: 0, explain: 'could not tell which item is being returned' });
 
-      const facts = { days: dayNumber(order.delivered, req.virtual_now), deliveredOn: order.delivered, gift: order.gift, shippingFee: order.shipping, dispute: order.dispute, returns90, features: ft, items: items || [] };
+      const facts = { days: dayNumber(order.delivered, openedAt || req.virtual_now), deliveredOn: order.delivered, gift: order.gift, shippingFee: order.shipping, dispute: order.dispute, returns90, features: ft, items: items || [] };
       let plan = decide(facts, policy);
       if (plan.outcome === 'replacement') {
         let out;

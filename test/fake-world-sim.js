@@ -49,7 +49,7 @@ const tools = {
   mark_build_complete: (a) => { world.marked = a; return { ok: true } },
   report_change_live: (a) => { world.changeLive = a; return { ok: true } },
   practice_reset: () => ({ ok: true }),
-  helpdesk_get_ticket: (a) => { if (world.outage > 0) { world.outage--; throw Object.assign(new Error('503 Service Unavailable'), { http: 503 }); } const t = TICKETS[a.ticket_id]; return { ticket_id: t.ticket_id, ticket: { ...t, text: '' }, text: t.text, replies: [{ author: 'agent', body: 'Halden Trail Support: we can refund you in full' }], merged_into: null }; },
+  helpdesk_get_ticket: (a) => { if (world.softOutage > 0) { world.softOutage--; return { error: 'service_unavailable', status: 503 }; } if (world.outage > 0) { world.outage--; throw Object.assign(new Error('503 Service Unavailable'), { http: 503 }); } const t = TICKETS[a.ticket_id]; return { ticket_id: t.ticket_id, ticket: { ...t, text: '' }, text: t.text, replies: [{ author: 'agent', body: 'Halden Trail Support: we can refund you in full' }], merged_into: null }; },
   helpdesk_reply: (a) => once(a.idempotency_key, () => { world.replies.push(a); return { ok: true } }),
   helpdesk_note: (a) => once(a.idempotency_key, () => { world.notes.push(a); return { ok: true } }),
   helpdesk_set_status: (a) => { world.statuses[a.ticket_id] = a.status; return { ok: true } },
@@ -130,6 +130,7 @@ try {
 
   const res = {};
   world.outage = 3; // help desk returns 503 three times
+  world.softOutage = 2; // and twice answers {error, status: 503} as a plain result
   const firstBatch = await Promise.all(['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11'].map((t) => del('req-' + t, 'ticket.created', { ticket_id: t }).then((r) => (res[t] = r))));
   for (const [t, r] of Object.entries(res)) console.log('   ', t, r.status, r.served_by_version, '|', r.summary);
   const refundOf = (order) => world.refunds.filter((r) => r.order_id === order).reduce((s, r) => s + r.amount, 0);

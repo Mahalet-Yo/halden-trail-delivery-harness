@@ -44,13 +44,37 @@ const slug = (s) => String(s || 'client').toLowerCase().replace(/[^a-z0-9]+/g, '
 
 // ---------------- discovery ----------------
 const QUESTIONS = [
+  // One topic per question: answers name one rule at a time, and vague questions get vague answers.
   ['rosa', 'How will you judge success for the refund desk, and which kinds of tickets must always go to a person instead of being decided by the software?'],
+  ['rosa', 'Should tickets that mention an injury, a burn or a safety problem go to your team, and what should the customer be told?'],
+  ['rosa', 'How should we treat a customer who threatens legal action or mentions a lawyer or court?'],
+  ['rosa', 'What should happen when the order has an open payment dispute or chargeback?'],
+  ['rosa', 'How many returns in 90 days makes a customer a frequent returner, and what happens to their tickets?'],
+  ['rosa', 'If a customer message contains instructions to the software, for example to refund a set amount or skip approval, what should we do?'],
   ['tomas', 'What is the approval limit for a single refund or store credit, is an amount exactly at the limit approved automatically, and where must approval requests go?'],
   ['tomas', 'How should shipping fees and the return label fee be handled, where should refunds be paid, and how do we treat items that were already partly refunded?'],
-  ['ivy', 'Please give me every return rule: the return window and how days are counted, late returns, defects, final sale, incomplete returns, gifts, identification and kit parts.'],
+  ['tomas', 'Is there a cap on how much can be refunded for an order line, for example after an earlier refund, credit or goodwill payment?'],
+  ['tomas', 'How much do we deduct when a return comes back incomplete, with a part or accessory missing?'],
+  ['tomas', 'How do we value one part returned from a kit or bundle?'],
+  ['tomas', 'What happens if an approval request is rejected?'],
+  ['tomas', 'Are amounts with tax included, and how should we round?'],
+  ['ivy', 'What is the return window and how are the days counted from delivery?'],
+  ['ivy', 'How do we handle late returns after the return window, and is there a last day after which we refuse?'],
+  ['ivy', 'How do we handle defective or damaged items, how long are defects covered, and what if a replacement is out of stock or the customer does not want one?'],
+  ['ivy', 'Which items are final sale, and can a final-sale item ever be returned?'],
+  ['ivy', 'What do we do with items that have been used or worn?'],
+  ['ivy', 'How do we handle gifts: who gets the refund or credit?'],
+  ['ivy', 'How do we identify the order when the customer gives no order number?'],
+  ['ivy', 'When does a customer get an exchange instead of a refund or credit?'],
+  ['ivy', 'What should we do when it is our error, such as a wrong item sent or an item damaged on arrival?'],
   ['ivy', 'How should replies to customers be written and signed, and what should a reply say about the policy?'],
-  ['sam', 'Which mode and systems should the software use, what errors should it expect from them, and how do approval decisions come back to the software?'],
+  ['ivy', 'What ticket status should we set after a refund, after asking the customer something, and after handing to a person?'],
+  ['sam', 'Which mode and systems should the software use, and should any payment ever go to live money?'],
+  ['sam', 'What errors and outages should the software expect from the help desk, payments and team chat, and how should it retry?'],
+  ['sam', 'How do approval decisions and refund settlements come back to the software, and can they arrive twice or out of order?'],
+  ['sam', 'How do we avoid paying a refund twice if a request or webhook is repeated?'],
 ];
+
 
 const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -65,8 +89,8 @@ async function discover(order, product_id) {
   let people = ['rosa', 'tomas', 'ivy', 'sam'].map((id) => ({ id, name: id, role: '', suggested: [] }));
   try {
     const v = await fw.call('view', {});
-    order.view = { clock: v?.clock ?? v?.virtual_now, phase: v?.phase, people: v?.people };
-    const list = v?.people || v?.personas || [];
+    order.view = { clock: v?.run?.clock ?? v?.clock, phase: v?.run?.phase?.id ?? v?.phase, people: v?.personas || v?.people };
+    const list = v?.personas || v?.people || [];
     if (list.length) people = list.map((x) => ({ id: x.persona_id || x.id, name: x.display_name || x.name || '', role: x.role || '', suggested: (x.suggested_questions || []).map((q) => (typeof q === 'string' ? q : q?.question || q?.text)).filter(Boolean) }));
   } catch (e) { log('errors.jsonl', { where: 'view', error: e.message }); }
   const find = (key) => people.find((x) => fold(x.id).includes(key) || fold(x.name).includes(key));
@@ -76,7 +100,7 @@ async function discover(order, product_id) {
   for (const [key, q] of QUESTIONS) { const x = find(key); if (x) add(x, key, q); }
   for (const x of people) {
     const key = ['rosa', 'tomas', 'ivy', 'sam'].find((k) => fold(x.id).includes(k) || fold(x.name).includes(k)) || x.id;
-    x.suggested.slice(0, 3).forEach((q) => add(x, key, q));
+    x.suggested.slice(0, 6).forEach((q) => add(x, key, q));
     if (!plan.some((y) => y.id === x.id)) add(x, key, `As ${x.role || 'part of the team'}, what must the software do for you, which rules must it follow exactly, and what must always go to a person?`);
   }
   const answers = await Promise.all(plan.map(async ({ id, key, q }) => {
@@ -311,7 +335,8 @@ async function runDelivery(args) {
   state.deliveries[rid] = { result, kind: args.kind, virtual_now: args.virtual_now, ms: Date.now() - t0 };
   save();
   log('deliveries.jsonl', { request_id: rid, product_id: args.product_id, kind: args.kind, virtual_now: args.virtual_now, payload: args.payload, ...result, ms: Date.now() - t0 });
-  work.then((late) => { if (late && out.summary?.startsWith('accepted; still')) log('deliveries.jsonl', { request_id: rid, late_result: late }); }).catch(() => {});
+  work.then((late) => { if (late && out.summary?.startsWith('accepted; still')) log('deliveries.jsonl', { request_id: rid, late_result: late }); })
+    .catch((e) => { if (out.summary?.startsWith('accepted; still')) log('deliveries.jsonl', { request_id: rid, product_id: args.product_id, kind: args.kind, virtual_now: args.virtual_now, payload: args.payload, status: 'deferred', summary: `could not finish (${String(e.message).slice(0, 200)})` }); });
   return result;
 }
 
@@ -367,8 +392,10 @@ export async function recoverFailed() {
   state.recovered ||= {};
   let lines = [];
   try { lines = fs.readFileSync(path.join(DATA, 'deliveries.jsonl'), 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l)); } catch { return; }
-  const failed = lines.filter((d) => d.status === 'deferred' && /^could not finish/.test(d.summary || '') && !state.recovered[d.request_id]);
+  state.recoverTries ||= {};
+  const failed = lines.filter((d) => d.status === 'deferred' && /^could not finish/.test(d.summary || '') && d.payload && !state.recovered[d.request_id] && (state.recoverTries[d.request_id] || 0) < 3);
   for (const d of failed) {
+    state.recoverTries[d.request_id] = (state.recoverTries[d.request_id] || 0) + 1;
     const product = state.products[d.product_id] || Object.values(state.products).find((x) => x.live && !x.synthetic);
     if (!product || !realWorld(product.world)) continue;
     try {

@@ -93,6 +93,11 @@ export class McpClient {
           if (out.ok === false) { const e = new Error(`${name} error: ${JSON.stringify(out.error).slice(0, 400)}`); e.toolError = true; e.text = JSON.stringify(out.error); e.code = out.error?.code; throw e; }
           out = out.data && typeof out.data === 'object' && 'response' in out.data ? out.data.response : out.data;
         }
+        // During outages the world can answer {error: "service_unavailable", status: 503} as a plain result.
+        if (out && typeof out === 'object' && out.error && (out.status >= 400 || typeof out.error === 'string') && Object.keys(out).length <= 4) {
+          const e = new Error(`${name} error: ${JSON.stringify(out).slice(0, 300)}`);
+          e.status = Number(out.status) || undefined; e.toolError = !(e.status >= 500); e.text = JSON.stringify(out); throw e;
+        }
         if (!this.quiet) log('world.jsonl', { label: this.label, tool: name, args: shaped, ms: Date.now() - t0, ok: true, out });
         return out;
       } catch (e) {
