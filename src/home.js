@@ -1,8 +1,9 @@
 // A home per product: its own git repository with issues, written under the
-// harness's own identity. With a GitHub App configured (GH_APP_ID, GH_APP_KEY_FILE,
-// GH_ORG) the repo and issues live on GitHub as the app's bot; without one the
-// repo stays local in DATA/products/<id> with a local issue list. The harness
-// never uses a person's credentials.
+// harness's own identity, on GitHub through either
+//   - a GitHub App (GH_APP_ID, GH_APP_KEY_FILE, GH_ORG): repos in the org, as the app's bot, or
+//   - a separate bot account (GH_BOT_TOKEN, optional GH_ORG): repos under the bot, as the bot.
+// With neither, the repo stays local in DATA/products/<id> with a local issue list.
+// The harness never uses a person's credentials.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -11,8 +12,10 @@ import { fileURLToPath } from 'node:url';
 import { DATA, log } from './store.js';
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
-const GH = { id: process.env.GH_APP_ID, keyFile: process.env.GH_APP_KEY_FILE, org: process.env.GH_ORG, private: process.env.GH_REPO_PRIVATE === 'true' };
-export const githubEnabled = !!(GH.id && GH.keyFile && GH.org);
+const GH = { id: process.env.GH_APP_ID, keyFile: process.env.GH_APP_KEY_FILE, org: process.env.GH_ORG, botToken: process.env.GH_BOT_TOKEN, private: process.env.GH_REPO_PRIVATE === 'true' };
+export const githubMode = GH.id && GH.keyFile && GH.org ? 'app' : GH.botToken ? 'bot' : null;
+export const githubEnabled = !!githubMode;
+let OWNER = GH.org; // for a bot account without an org, set to the bot's login on first use
 
 // ---------- GitHub App auth ----------
 const b64u = (b) => Buffer.from(b).toString('base64url');
@@ -34,6 +37,7 @@ async function gh(method, url, body, token) {
 }
 let tokenCache = null, botCache = null;
 async function installationToken() {
+  if (githubMode === 'bot') return GH.botToken;
   if (tokenCache && tokenCache.until > Date.now()) return tokenCache.token;
   const jwt = appJwt();
   const inst = await gh('GET', `/orgs/${GH.org}/installation`, null, jwt);
@@ -43,6 +47,11 @@ async function installationToken() {
 }
 async function botIdentity() {
   if (botCache) return botCache;
+  if (githubMode === 'bot') {
+    const me = await gh('GET', '/user', null, GH.botToken);
+    OWNER = GH.org || me.login;
+    return (botCache = { name: me.login, email: `${me.id}+${me.login}@users.noreply.github.com` });
+  }
   const app = await gh('GET', '/app', null, appJwt());
   const user = await gh('GET', `/users/${encodeURIComponent(app.slug + '[bot]')}`, null, await installationToken());
   return (botCache = { name: `${app.slug}[bot]`, email: `${user.id}+${app.slug}[bot]@users.noreply.github.com` });
@@ -62,8 +71,8 @@ export async function openHome(product_id, describeText) {
       const token = await installationToken();
       ident = await botIdentity();
       let repo;
-      try { repo = await gh('GET', `/repos/${GH.org}/${product_id}`, null, token); }
-      catch (e) { if (e.status !== 404) throw e; repo = await gh('POST', `/orgs/${GH.org}/repos`, { name: product_id, private: GH.private, description: describeText?.slice(0, 300), has_issues: true, auto_init: false }, token); }
+      try { repo = await gh('GET', `/repos/${OWNER}/${product_id}`, null, token); }
+      catch (e) { if (e.status !== 404) throw e; repo = await gh('POST', githubMode === 'bot' && !GH.org ? '/user/repos' : `/orgs/${OWNER}/repos`, { name: product_id, private: GH.private, description: describeText?.slice(0, 300), has_issues: true, auto_init: false }, token); }
       repo_url = repo.html_url;
     } catch (e) { log('errors.jsonl', { where: 'github-home', product_id, error: e.message }); }
   }
@@ -77,7 +86,7 @@ export async function openHome(product_id, describeText) {
 
 export async function openIssue(home, title, body) {
   if (home.remote) {
-    try { const i = await gh('POST', `/repos/${GH.org}/${home.product_id}/issues`, { title, body }, await installationToken()); return i.number; }
+    try { const i = await gh('POST', `/repos/${OWNER}/${home.product_id}/issues`, { title, body }, await installationToken()); return i.number; }
     catch (e) { log('errors.jsonl', { where: 'github-issue', error: e.message }); }
   }
   const f = path.join(home.dir, 'ISSUES.json');
@@ -92,8 +101,8 @@ export async function closeIssue(home, number, comment) {
   if (home.remote) {
     try {
       const token = await installationToken();
-      if (comment) await gh('POST', `/repos/${GH.org}/${home.product_id}/issues/${number}/comments`, { body: comment }, token);
-      await gh('PATCH', `/repos/${GH.org}/${home.product_id}/issues/${number}`, { state: 'closed' }, token);
+      if (comment) await gh('POST', `/repos/${OWNER}/${home.product_id}/issues/${number}/comments`, { body: comment }, token);
+      await gh('PATCH', `/repos/${OWNER}/${home.product_id}/issues/${number}`, { state: 'closed' }, token);
       return;
     } catch (e) { log('errors.jsonl', { where: 'github-issue-close', error: e.message }); }
   }
@@ -123,7 +132,7 @@ export function commitStage(home, { files = {}, message, issue, run_id }) {
   if (home.remote) {
     // Async push: a slow GitHub never blocks deliveries on the event loop.
     installationToken().then((token) => {
-      const p = spawn('git', ['-c', 'credential.helper=', 'push', '-q', `https://x-access-token:${token}@github.com/${GH.org}/${home.product_id}.git`, 'HEAD:main'], { cwd: home.dir, stdio: 'ignore', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+      const p = spawn('git', ['-c', 'credential.helper=', 'push', '-q', `https://x-access-token:${token}@github.com/${OWNER}/${home.product_id}.git`, 'HEAD:main'], { cwd: home.dir, stdio: 'ignore', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
       p.on('exit', (code) => log('ledger.jsonl', { stage: 'publish', product: home.product_id, commit: sha, outcome: code === 0 ? 'pushed' : `push failed (${code})` }));
       p.on('error', (e) => log('errors.jsonl', { where: 'github-push', error: e.message }));
     }).catch((e) => log('errors.jsonl', { where: 'github-push', error: e.message }));

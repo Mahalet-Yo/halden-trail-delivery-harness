@@ -32,14 +32,26 @@ Each product gets its own git repository, separate from this harness repository 
 The harness never uses a person's credentials.
 
 - **Without a GitHub App** (the default), the repo stays local in `data/products/<product_id>`, the issues are kept in `ISSUES.json`, and the author is `halden-harness`.
-- **With a GitHub App**, the harness creates the repo and its issues in your organisation as the app's bot user, and pushes with a short-lived installation token. The release record's `repo_url` then points at that repo.
+- **With a GitHub identity of its own**, the harness creates the repo and its issues on GitHub and pushes as that identity. The release record's `repo_url` then points at that repo. If GitHub refuses (for example, an expired token), the harness logs it and keeps the repo local, so a run never stops on GitHub.
 
-To set up the GitHub App:
+There are two ways to give the harness that identity. Use one, never your personal account.
 
+**A. A bot account.** This is the quicker option.
+1. Sign up a separate GitHub account for the harness, for example `<you>-harness-bot`. GitHub allows one free machine account per person.
+2. Signed in as the bot, go to Settings → Developer settings → Personal access tokens → Fine-grained tokens. Choose All repositories, and set Administration, Contents and Issues to Read and write.
+3. In `.env`, set `GH_BOT_TOKEN=<token>`. Repos are created under the bot's account. To put them in an organisation the bot belongs to, also set `GH_ORG=<organisation>`.
+
+**B. A GitHub App.**
 1. Create a free organisation on GitHub. App tokens can create repositories in an organisation, but not in a personal account.
-2. Go to Settings → Developer settings → GitHub Apps → New GitHub App. Untick Webhook. Under Repository permissions, set Administration to Read and write, Contents to Read and write, and Issues to Read and write. Create the app.
-3. Generate a private key (a `.pem` file) and keep it outside this repository. Then install the app on the organisation, for All repositories.
-4. In `.env`, set `GH_APP_ID=<app id>`, `GH_APP_KEY_FILE=<path to .pem>` and `GH_ORG=<organisation>`. Optionally set `GH_REPO_PRIVATE=true`.
+2. Go to Settings → Developer settings → GitHub Apps → New GitHub App. Untick Webhook. Under Repository permissions, set Administration, Contents and Issues to Read and write. Create the app.
+3. Generate a private key (a `.pem` file) and keep it outside this repository. Install the app on the organisation, for All repositories.
+4. In `.env`, set `GH_APP_ID=<app id>`, `GH_APP_KEY_FILE=<path to .pem>` and `GH_ORG=<organisation>`.
+
+For either option, set `GH_REPO_PRIVATE=true` if you want private repos.
+
+## Hosting
+
+`start.ps1` runs the front door on this machine behind a Cloudflare quick tunnel. Register it in Sim Hours with the **HTTPS** transport. Sim Hours also offers a **Relay** transport, where the harness connects out and needs no public address. This harness doesn't support Relay yet.
 
 ## Checks
 
@@ -51,7 +63,8 @@ To set up the GitHub App:
 - Discovery uses fixed questions. It should generate questions from the request and follow up on gaps.
 - The NLU is keyword rules. A model (via `model_gateway`) should extract the flags, while the decisions stay in code.
 - Field names in the world's services are guessed and then filtered against each tool's schema. Check `data/world.jsonl` after the contract check.
-- The GitHub App path in `home.js` is written but not yet run against GitHub. It needs the app from the setup above.
+- The GitHub path in `home.js` (bot account or App) has not yet run against a real GitHub identity. Only the fallback has been tested, with a bad token.
+- No Relay transport. It's only needed if the tunnel is unreliable.
 
 ## Credits
 
