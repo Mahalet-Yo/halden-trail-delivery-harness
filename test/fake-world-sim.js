@@ -88,7 +88,7 @@ http.createServer(async (req, res) => {
 
 // ---- driver ----
 fs.rmSync('data-sim', { recursive: true, force: true });
-const door = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT: DOOR_PORT, SIMHOURS_SECRET: SECRET, DATA_DIR: 'data-sim', GIT_COMMIT: '0', GIT_PUSH: '0', REPO_URL: 'https://example.invalid/repo' }, stdio: 'inherit' });
+const door = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT: DOOR_PORT, SIMHOURS_SECRET: SECRET, DATA_DIR: 'data-sim', REPO_URL: 'https://example.invalid/repo' }, stdio: 'inherit' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let rid = 0;
 async function call(name, args) {
@@ -160,6 +160,17 @@ try {
   await Promise.all([del('resend-1', 'ticket.created', { ticket_id: 'T1' }), del('resend-2', 'ticket.created', { ticket_id: 'T7' }), del('resend-3', 'ticket.created', { ticket_id: 'T9' })]);
   expect(before === JSON.stringify([world.refunds, world.credits]), 're-sent tickets moved no money');
   expect(world.labels.length > 0, `labels issued (${world.labels.length})`);
+
+  // The product's home: its own repo, commits naming issue + run, issues closed on release.
+  const home = `data-sim/products/${pid}`;
+  const gitLog = (await import('node:child_process')).execFileSync('git', ['log', '--format=%an|%s|%b'], { cwd: home, encoding: 'utf8' });
+  console.log('    product repo log:\n' + gitLog.trim().split('\n').filter(Boolean).map((l) => '      ' + l).join('\n'));
+  expect((gitLog.match(/Refs #\d+ · run RUN1/g) || []).length === 2, 'two product commits, each naming its issue and the run');
+  expect(/^halden-harness\|/m.test(gitLog), 'product commits authored by the harness identity');
+  const issues = JSON.parse(fs.readFileSync(`${home}/ISSUES.json`, 'utf8'));
+  expect(issues.length === 2 && issues.every((i) => i.state === 'closed'), `issues opened and closed (${issues.map((i) => '#' + i.number + ' ' + i.state).join(', ')})`);
+  expect(/^[0-9a-f]{40}$/.test(world.marked.release.commit_sha), 'release record carries a real commit sha');
+  expect(fs.existsSync(`${home}/app/desk.js`) && fs.existsSync(`${home}/mold.json`) && !fs.existsSync(`${home}/checks`), 'product repo has mold + app code, no holdout checks');
 } catch (e) { console.error(e); fails.push(String(e)); }
 console.log(fails.length ? `\n${fails.length} FAILED` : '\nALL PASSED');
 door.kill(); process.exit(fails.length ? 1 : 0);

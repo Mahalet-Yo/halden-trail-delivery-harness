@@ -2,34 +2,17 @@
 // -> deploy -> release, keeps the version table (blue-green), and routes deliveries.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { McpClient } from './mcpclient.js';
 import { POLICY_V1, policyV2 } from './policy.js';
 import { handleDelivery } from './desk.js';
 import { state, save, log, DATA } from './store.js';
 import { runChecks } from '../checks/holdout.js';
+import { openHome, openIssue, closeIssue, commitStage } from './home.js';
 
 export const HARNESS = { name: 'halden-delivery-harness', version: '0.1.0' };
 const REPO_URL = process.env.REPO_URL || 'https://github.com/Mahalet-Yo/halden-trail-delivery-harness';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-function sh(args) {
-  try { return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; }
-}
-function commit(message, files) {
-  if (process.env.GIT_COMMIT === '0') return process.env.COMMIT_SHA || 'rehearsal-no-commit';
-  if (files?.length) sh(['add', ...files]);
-  sh(['-c', 'user.name=halden-harness', '-c', 'user.email=harness@localhost', 'commit', '--allow-empty', '-m', message]);
-  const sha = sh(['rev-parse', 'HEAD']) || process.env.COMMIT_SHA || 'nogit';
-  // Publish the commit so the release record's sha exists at repo_url. In the background: a slow push never delays a release.
-  if (process.env.GIT_PUSH !== '0') {
-    const p = spawn('git', ['push', '-q', 'origin', 'HEAD'], { cwd: ROOT, stdio: 'ignore' });
-    p.on('exit', (code) => log('ledger.jsonl', { stage: 'publish', commit: sha, outcome: code === 0 ? 'pushed' : `push failed (${code})` }));
-    p.on('error', () => {});
-  }
-  return sha;
-}
 
 function ledger(entry) { log('ledger.jsonl', { harness: 'in-process config builder', model: 'none (deterministic code)', tokens: 0, cost: 0, ...entry }); }
 
@@ -50,7 +33,7 @@ function setStage(order, st, stage, note) {
 
 async function timed(order, product_id, stage, fn) {
   const t0 = Date.now();
-  try { const r = await fn(); ledger({ product: product_id, order_id: order.order_id, stage, ms: Date.now() - t0, outcome: 'ok', commit: r?.commit }); return r; }
+  try { const r = await fn(); ledger({ product: product_id, order_id: order.order_id, issue: order.issue, stage, ms: Date.now() - t0, outcome: 'ok', commit: r?.commit }); return r; }
   catch (e) { ledger({ product: product_id, order_id: order.order_id, stage, ms: Date.now() - t0, outcome: 'error', error: e.message }); throw e; }
 }
 
@@ -109,12 +92,8 @@ async function discover(order, product_id) {
 }
 
 // ---------------- build / check / deploy ----------------
-function writeMold(product_id, mold, version) {
-  const dir = path.join(ROOT, 'molds', product_id);
-  fs.mkdirSync(dir, { recursive: true });
-  const f = path.join(dir, `mold-v${version}.json`);
-  fs.writeFileSync(f, JSON.stringify(mold, null, 2));
-  return path.relative(ROOT, f);
+function productReadme(pid, mold, version) {
+  return `# ${pid}\n\nBuilt and run by the Halden delivery harness (${REPO_URL}).\n\n- Live version: v${version}\n- Policy: version ${mold.policy.version}, approval limit $${mold.policy.approval_limit} in ${mold.policy.approval_channel}\n- \`mold.json\` is the source; \`app/\` is the desk code this version runs.\n- Holdout checks are kept in the harness, not here.\n`;
 }
 
 function startVersion(product, version, policy, prior) {
@@ -145,8 +124,10 @@ async function runNew(order) {
   const mold = await timed(order, pid, 'analyse', () => discover(order, pid));
   setStage(order, 'building', 'plan', 'writing mold v1');
   const version = '1.0.0';
-  const moldFile = writeMold(pid, mold, version);
-  const sha = await timed(order, pid, 'implement', async () => ({ commit: commit(`[${pid}] mold v${version} (order ${order.order_id}, run ${order.run_id})`, [moldFile]) })).then((r) => r.commit);
+  const home = await openHome(pid, order.request_text);
+  const issue = await openIssue(home, `Order ${order.order_id}: build ${pid} v${version}`, `Client request:\n\n> ${String(order.request_text).replace(/\n/g, '\n> ')}\n\nRun ${order.run_id}.`);
+  order.issue = issue;
+  const sha = await timed(order, pid, 'implement', async () => ({ commit: commitStage(home, { files: { 'mold.json': mold, [`molds/mold-v${version}.json`]: mold, 'README.md': productReadme(pid, mold, version) }, message: `${pid} v${version}: mold from discovery (order ${order.order_id})`, issue, run_id: order.run_id }) })).then((r) => r.commit);
   setStage(order, 'testing', 'evaluate', 'holdout checks + practice services');
   const product = state.products[pid] || (state.products[pid] = { product_id: pid, versions: {}, live: null, world: order.world, history: [] });
   product.world = order.world; product.run_id = order.run_id;
@@ -164,10 +145,11 @@ async function runNew(order) {
   product.live = version; product.history.push({ at: new Date().toISOString(), live: version, order_id: order.order_id, commit: sha });
   v.commit = sha; save();
   ledger({ product: pid, order_id: order.order_id, stage: 'deploy', outcome: 'live', version, commit: sha });
-  const release = { product_id: pid, version, repo_url: REPO_URL, commit_sha: sha, notes: `Refund desk v${version}: policy v1 (R1-R12), approval limit $${mold.policy.approval_limit} in ${mold.policy.approval_channel}. Holdout checks ${v.checks.passed}/${v.checks.total} passed. Deterministic decisions; idempotency keys on every money call.` };
+  const release = { product_id: pid, version, repo_url: home.repo_url || REPO_URL, commit_sha: sha, notes: `Refund desk v${version}: policy v1 (R1-R12), approval limit $${mold.policy.approval_limit} in ${mold.policy.approval_channel}. Holdout checks ${v.checks.passed}/${v.checks.total} passed. Deterministic decisions; idempotency keys on every money call.` };
   order.release = release;
   const fw = client(order, 'factory');
   await fw.call('mark_build_complete', { order_id: order.order_id, release });
+  await closeIssue(home, issue, `Released v${version} (${sha}); holdout checks ${v.checks.passed}/${v.checks.total}.`);
   setStage(order, 'live', 'live', `v${version} live`);
 }
 
@@ -194,8 +176,10 @@ async function runChange(order) {
   const version = `${nextMajor}.0.0`;
   const policy = policyV2({ ...old.policy, version: String(nextMajor), holiday: change.holiday, late_credit_bonus: change.late_credit_bonus, approval_limit: change.approval_limit });
   const mold = { product_id: pid, change_order: order.order_id, request: order.request_text, effective_at: change.effective_at, policy, previous_version: product.live, previous_policy: old.policy, provenance: { all_fields: 'parsed from the change order text; unchanged rules carried from the live mold' } };
-  const moldFile = writeMold(pid, mold, version);
-  const sha = await timed(order, pid, 'implement', async () => ({ commit: commit(`[${pid}] change ${order.order_id}: mold v${version} (run ${order.run_id})`, [moldFile]) })).then((r) => r.commit);
+  const home = await openHome(pid, order.request_text);
+  const issue = await openIssue(home, `Change ${order.order_id}: ${pid} v${version}`, `Change order:\n\n> ${String(order.request_text).replace(/\n/g, '\n> ')}\n\nParsed: ${JSON.stringify(change)}\nRun ${order.run_id}.`);
+  order.issue = issue;
+  const sha = await timed(order, pid, 'implement', async () => ({ commit: commitStage(home, { files: { 'mold.json': mold, [`molds/mold-v${version}.json`]: mold, 'README.md': productReadme(pid, mold, version) }, message: `${pid} v${version}: change order ${order.order_id}`, issue, run_id: order.run_id }) })).then((r) => r.commit);
   setStage(order, 'testing', 'evaluate', 'holdout checks on v-next');
   product.effective_at = { ...(product.effective_at || {}), [version]: change.effective_at };
   // Blue-green: v-next starts beside the live version; traffic switches only when healthy.
@@ -209,6 +193,7 @@ async function runChange(order) {
   ledger({ product: pid, order_id: order.order_id, stage: 'deploy', outcome: 'switched', from, version, commit: sha });
   order.release = { product_id: pid, version, commit_sha: sha };
   await client(order, 'factory').call('report_change_live', { order_id: order.order_id, version, commit_sha: sha });
+  await closeIssue(home, issue, `v${version} live (was v${from}), commit ${sha}; holdout checks ${v.checks.passed}/${v.checks.total}.`);
   setStage(order, 'live', 'live', `v${version} live (was v${from})`);
 }
 

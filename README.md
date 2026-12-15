@@ -22,12 +22,28 @@ Environment: `SIMHOURS_SECRET` (the registration secret: turns on Bearer and HMA
 
 ## Orders
 
-- **new_product**: discovery asks rosa, tomas, ivy and sam 6 questions. The answers go into a mold, `molds/<product>/mold-v1.0.0.json`, which marks each value as confirmed or default. The mold is committed to git. The holdout checks run, then the version is started and health-checked, made live, and `mark_build_complete` is called.
-- **change**: the change text is parsed into mold v2.0.0 (holiday window, credit bonus, approval limit) and committed. v2 starts beside v1 and runs the holdout checks. Traffic switches only when v2 is healthy, then `report_change_live` is called. Tickets opened before the change's `virtual_now` keep v1 rules.
+- **new_product**: discovery asks rosa, tomas, ivy and sam 6 questions. The answers go into a mold, which marks each value as confirmed or default. The harness opens an issue in the product's home, commits the mold and a snapshot of the app code there, and runs the holdout checks. Then the version is started and health-checked, made live, `mark_build_complete` is called, and the issue is closed.
+- **change**: the change text is parsed into mold v2.0.0 (holiday window, credit bonus, approval limit), with its own issue and commit. v2 starts beside v1 and runs the holdout checks. Traffic switches only when v2 is healthy, then `report_change_live` is called. Tickets opened before the change's `virtual_now` keep v1 rules.
+
+## A home per product
+
+Each product gets its own git repository, separate from this harness repository ([home.js](src/home.js)). It holds `mold.json`, `molds/mold-v<version>.json`, `app/` (the desk code that version runs) and issues. Every commit names its issue and the run (`Refs #2 · run <run_id>`). The holdout checks are never copied there.
+
+The harness never uses a person's credentials.
+
+- **Without a GitHub App** (the default), the repo stays local in `data/products/<product_id>`, the issues are kept in `ISSUES.json`, and the author is `halden-harness`.
+- **With a GitHub App**, the harness creates the repo and its issues in your organisation as the app's bot user, and pushes with a short-lived installation token. The release record's `repo_url` then points at that repo.
+
+To set up the GitHub App:
+
+1. Create a free organisation on GitHub. App tokens can create repositories in an organisation, but not in a personal account.
+2. Go to Settings → Developer settings → GitHub Apps → New GitHub App. Untick Webhook. Under Repository permissions, set Administration to Read and write, Contents to Read and write, and Issues to Read and write. Create the app.
+3. Generate a private key (a `.pem` file) and keep it outside this repository. Then install the app on the organisation, for All repositories.
+4. In `.env`, set `GH_APP_ID=<app id>`, `GH_APP_KEY_FILE=<path to .pem>` and `GH_ORG=<organisation>`. Optionally set `GH_REPO_PRIVATE=true`.
 
 ## Checks
 
-[checks/holdout.js](checks/holdout.js) holds 22 checks. They are E1–E10, the change examples, and edge cases (day 30/31/61, $250 exactly, R6, R7, R11, prompt injection). The desk code never reads them. A version only goes live if they all pass.
+[checks/holdout.js](checks/holdout.js) holds 22 checks (`npm run sim` adds 26 end-to-end checks). They are E1–E10, the change examples, and edge cases (day 30/31/61, $250 exactly, R6, R7, R11, prompt injection). The desk code never reads them. A version only goes live if they all pass.
 
 ## Known gaps (for Friday)
 
@@ -35,7 +51,7 @@ Environment: `SIMHOURS_SECRET` (the registration secret: turns on Bearer and HMA
 - Discovery uses fixed questions. It should generate questions from the request and follow up on gaps.
 - The NLU is keyword rules. A model (via `model_gateway`) should extract the flags, while the decisions stay in code.
 - Field names in the world's services are guessed and then filtered against each tool's schema. Check `data/world.jsonl` after the contract check.
-- The repo and issues are not yet created under the harness's own identity (GitHub App).
+- The GitHub App path in `home.js` is written but not yet run against GitHub. It needs the app from the setup above.
 
 ## Credits
 
