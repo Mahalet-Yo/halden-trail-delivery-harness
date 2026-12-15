@@ -1,0 +1,12 @@
+{
+  "name": "halden-delivery-harness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "check": "node -e \"import('./checks/holdout.js').then(async m=>{const p=await import('./src/policy.js');for(const pol of [p.POLICY_V1,p.policyV2()]){const r=m.runChecks(pol);console.log('policy v'+pol.version,r.passed+'/'+r.total,JSON.stringify(r.failures))}})\"",
+    "sim": "node test/fake-world-sim.js"
+  }
+}

@@ -1,0 +1,103 @@
+// Minimal MCP client over Streamable HTTP (JSON or SSE responses), no dependencies.
+// Used to call the Sim Hours world's tools with the factory or app token.
+import { log } from './store.js';
+
+const TRANSIENT = /\b(503|502|504|429|unavailable|temporar|timeout|timed out|ECONNRESET|ECONNREFUSED|fetch failed|socket hang up|try again|overloaded)\b/i;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export class McpClient {
+  constructor(url, token, label = 'world') {
+    this.url = url; this.token = token; this.label = label;
+    this.sid = null; this.protocol = null; this.nextId = 1; this.tools = null; this.initP = null;
+  }
+
+  async rpc(method, params, notify = false) {
+    const body = notify ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id: this.nextId++, method, params };
+    const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${this.token}` };
+    if (this.sid) headers['mcp-session-id'] = this.sid;
+    if (this.protocol) headers['mcp-protocol-version'] = this.protocol;
+    const res = await fetch(this.url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+    const sid = res.headers.get('mcp-session-id');
+    if (sid) this.sid = sid;
+    const text = await res.text();
+    if (!res.ok && !(notify && res.status < 300)) {
+      const e = new Error(`HTTP ${res.status} from ${this.label} ${method}: ${text.slice(0, 400)}`);
+      e.status = res.status; throw e;
+    }
+    if (notify) return null;
+    let msg;
+    if ((res.headers.get('content-type') || '').includes('text/event-stream')) {
+      for (const block of text.split(/\r?\n\r?\n/)) {
+        const data = block.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trimStart()).join('\n');
+        if (!data) continue;
+        try { const m = JSON.parse(data); const arr = Array.isArray(m) ? m : [m]; const hit = arr.find((x) => x.id === body.id); if (hit) msg = hit; } catch { /* skip */ }
+      }
+    } else {
+      const m = JSON.parse(text);
+      msg = Array.isArray(m) ? m.find((x) => x.id === body.id) : m;
+    }
+    if (!msg) throw new Error(`No JSON-RPC response for ${method}: ${text.slice(0, 300)}`);
+    if (msg.error) { const e = new Error(`RPC ${msg.error.code} ${method}: ${msg.error.message}`); e.rpc = msg.error; throw e; }
+    return msg.result;
+  }
+
+  init() {
+    if (!this.initP) {
+      this.initP = (async () => {
+        const r = await this.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'halden-harness', version: '0.1.0' } });
+        this.protocol = r?.protocolVersion || '2025-06-18';
+        await this.rpc('notifications/initialized', {}, true).catch(() => {});
+        const tools = {}; let cursor;
+        do {
+          const t = await this.rpc('tools/list', cursor ? { cursor } : {});
+          for (const x of t.tools || []) tools[x.name] = x;
+          cursor = t.nextCursor;
+        } while (cursor);
+        this.tools = tools;
+        log('world.jsonl', { label: this.label, event: 'tools', tools: Object.values(tools).map((x) => ({ name: x.name, schema: x.inputSchema })) });
+      })().catch((e) => { this.initP = null; throw e; });
+    }
+    return this.initP;
+  }
+
+  has(name) { return !!this.tools?.[name]; }
+  props(name) { return this.tools?.[name]?.inputSchema?.properties || null; }
+
+  // Keep only arguments the tool declares (when it declares any). Callers pass a
+  // superset of likely names because each scenario's services name fields their own way.
+  shape(name, args) {
+    const clean = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined && v !== null));
+    const schema = this.tools?.[name]?.inputSchema;
+    if (!schema?.properties || schema.additionalProperties === true) return clean;
+    const out = {};
+    for (const k of Object.keys(schema.properties)) if (k in clean) out[k] = clean[k];
+    const missing = (schema.required || []).filter((k) => !(k in out));
+    if (missing.length) log('world.jsonl', { label: this.label, event: 'missing-required', tool: name, missing, given: Object.keys(clean) });
+    return out;
+  }
+
+  async call(name, args = {}, { retries = 6, deadline } = {}) {
+    let attempt = 0;
+    for (;;) {
+      const t0 = Date.now();
+      try {
+        await this.init();
+        const shaped = this.shape(name, args);
+        const r = await this.rpc('tools/call', { name, arguments: shaped });
+        const text = (r?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+        if (r?.isError) { const e = new Error(`${name} error: ${text.slice(0, 500)}`); e.toolError = true; e.text = text; throw e; }
+        let out = r?.structuredContent;
+        if (out === undefined) { try { out = JSON.parse(text); } catch { out = text; } }
+        log('world.jsonl', { label: this.label, tool: name, args: shaped, ms: Date.now() - t0, ok: true, out });
+        return out;
+      } catch (e) {
+        log('world.jsonl', { label: this.label, tool: name, args, ms: Date.now() - t0, ok: false, error: String(e.message || e) });
+        if (e.status === 404 || /session/i.test(e.message || '')) { this.sid = null; this.initP = null; }
+        const transient = TRANSIENT.test(e.message || '') || e.status >= 500 || e.name === 'TimeoutError';
+        if (!transient || attempt >= retries || (deadline && Date.now() > deadline - 3000)) throw e;
+        await sleep(Math.min(500 * 2 ** attempt, 5000));
+        attempt++;
+      }
+    }
+  }
+}

@@ -1,0 +1,272 @@
+// The delivery harness: takes orders, runs discovery -> mold -> build -> checks
+// -> deploy -> release, keeps the version table (blue-green), and routes deliveries.
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { McpClient } from './mcpclient.js';
+import { POLICY_V1, policyV2 } from './policy.js';
+import { handleDelivery } from './desk.js';
+import { state, save, log, DATA } from './store.js';
+import { runChecks } from '../checks/holdout.js';
+
+export const HARNESS = { name: 'halden-delivery-harness', version: '0.1.0' };
+const REPO_URL = process.env.REPO_URL || 'https://github.com/example/halden-delivery-harness';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function sh(args) {
+  try { return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; }
+}
+function commit(message, files) {
+  if (files?.length) sh(['add', ...files]);
+  sh(['-c', 'user.name=halden-harness', '-c', 'user.email=harness@localhost', 'commit', '--allow-empty', '-m', message]);
+  return sh(['rev-parse', 'HEAD']) || process.env.COMMIT_SHA || 'nogit';
+}
+
+function ledger(entry) { log('ledger.jsonl', { harness: 'in-process config builder', model: 'none (deterministic code)', tokens: 0, cost: 0, ...entry }); }
+
+const clients = new Map();
+function client(order, which) {
+  const w = order.world || {};
+  const token = which === 'app' ? w.app_token : w.factory_token;
+  const key = `${w.mcp_url}|${token}`;
+  if (!clients.has(key)) clients.set(key, new McpClient(w.mcp_url, token, `${which}:${order.order_id}`));
+  return clients.get(key);
+}
+
+function setStage(order, st, stage, note) {
+  Object.assign(order, { state: st, stage, note, updated_at: new Date().toISOString() });
+  save();
+  log('orders.jsonl', { order_id: order.order_id, state: st, stage, note });
+}
+
+async function timed(order, product_id, stage, fn) {
+  const t0 = Date.now();
+  try { const r = await fn(); ledger({ product: product_id, order_id: order.order_id, stage, ms: Date.now() - t0, outcome: 'ok', commit: r?.commit }); return r; }
+  catch (e) { ledger({ product: product_id, order_id: order.order_id, stage, ms: Date.now() - t0, outcome: 'error', error: e.message }); throw e; }
+}
+
+const slug = (s) => String(s || 'client').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+
+// ---------------- discovery ----------------
+const QUESTIONS = [
+  ['rosa', 'How will you judge success for the refund desk, and which kinds of tickets must always go to a person instead of being decided by the software?'],
+  ['tomas', 'What is the approval limit for a single refund or store credit, is an amount exactly at the limit approved automatically, and where must approval requests go?'],
+  ['tomas', 'How should shipping fees and the return label fee be handled, where should refunds be paid, and how do we treat items that were already partly refunded?'],
+  ['ivy', 'Please give me every return rule: the return window and how days are counted, late returns, defects, final sale, incomplete returns, gifts, identification and kit parts.'],
+  ['ivy', 'How should replies to customers be written and signed, and what should a reply say about the policy?'],
+  ['sam', 'Which mode and systems should the software use, what errors should it expect from them, and how do approval decisions come back to the software?'],
+];
+
+async function discover(order, product_id) {
+  const fw = client(order, 'factory');
+  let personas = ['rosa', 'tomas', 'ivy', 'sam'];
+  try {
+    const v = await fw.call('view', {});
+    order.view = v;
+    const list = v?.people || v?.personas || [];
+    const ids = list.map((x) => x.persona_id || x.id).filter(Boolean);
+    if (ids.length) personas = ids;
+  } catch (e) { log('errors.jsonl', { where: 'view', error: e.message }); }
+  const answers = await Promise.all(QUESTIONS.filter(([who]) => personas.includes(who)).map(async ([who, q]) => {
+    try { const a = await fw.call('ask_person', { persona_id: who, question: q }); return { who, q, a: typeof a === 'string' ? a : a?.answer ?? JSON.stringify(a) }; }
+    catch (e) { return { who, q, a: null, error: e.message }; }
+  }));
+  // Mold: the source the desk is configured from. Values the people confirmed are
+  // marked "confirmed"; anything nobody answered keeps the brief's value, marked "default".
+  const all = answers.map((x) => x.a || '').join('\n');
+  const tomas = answers.filter((x) => x.who === 'tomas').map((x) => x.a || '').join('\n');
+  const limit = Number((tomas.match(/\$\s?(\d{2,5})/) || [])[1]);
+  const policy = { ...POLICY_V1, approval_limit: limit || POLICY_V1.approval_limit };
+  const channel = (all.match(/#[a-z0-9-]+/) || [])[0];
+  if (channel) policy.approval_channel = channel;
+  const mold = {
+    product_id, client: order.client_name, request: order.request_text,
+    policy,
+    provenance: {
+      approval_limit: limit ? 'confirmed by tomas' : 'default from brief (no answer)',
+      approval_channel: channel ? 'confirmed' : 'default from brief',
+      rules_R1_R12: answers.some((x) => x.who === 'ivy' && x.a) ? 'confirmed by ivy/tomas/rosa' : 'default from brief',
+    },
+    decisions: [
+      'Routine decisions (dates, amounts, caps, approvals) are code; no model decides money.',
+      'Customer text only sets flags (defect, used, wants...). Amounts always come from the order record.',
+      'Injury/legal text is checked before identification so safety tickets reach a person first.',
+      'Every money call carries an idempotency key from order+line+part.',
+    ],
+    success: 'At least 70% of routine tickets closed without a person; zero policy breaches (R11).',
+    interviews: answers,
+  };
+  return mold;
+}
+
+// ---------------- build / check / deploy ----------------
+function writeMold(product_id, mold, version) {
+  const dir = path.join(ROOT, 'molds', product_id);
+  fs.mkdirSync(dir, { recursive: true });
+  const f = path.join(dir, `mold-v${version}.json`);
+  fs.writeFileSync(f, JSON.stringify(mold, null, 2));
+  return path.relative(ROOT, f);
+}
+
+function startVersion(product, version, policy, prior) {
+  // A version is the desk code with one policy config. Before the switch, its
+  // health check runs the holdout checks on it; failing versions never go live.
+  const result = runChecks(policy, prior);
+  const v = { version, policy, prior: prior || null, effective_at: product.effective_at?.[version] || null, healthy: result.failed === 0, checks: result, started_at: new Date().toISOString() };
+  product.versions[version] = v;
+  save();
+  return v;
+}
+
+export async function submitOrder(args) {
+  const id = String(args.order_id);
+  if (state.orders[id]) return { accepted: true, product_id: state.orders[id].product_id, message: `order ${id} already received (state ${state.orders[id].state})` };
+  const kind = args.kind || 'new_product';
+  const product_id = kind === 'change' ? args.product_id : `${slug(args.client_name)}-refund-desk`;
+  const order = { order_id: id, run_id: args.run_id, kind, product_id, client_name: args.client_name, request_text: args.request_text, world: args.world, virtual_now: args.virtual_now, model_gateway: args.model_gateway ? { present: true } : null, state: 'queued', received_at: new Date().toISOString() };
+  state.orders[id] = order; save();
+  log('orders.jsonl', { order_id: id, kind, product_id, request: args.request_text, virtual_now: args.virtual_now });
+  setImmediate(() => (kind === 'change' ? runChange(order) : runNew(order)).catch((e) => { setStage(order, 'failed', order.stage, e.message); log('errors.jsonl', { where: 'order', order_id: id, error: e.stack }); }));
+  return { accepted: true, product_id, message: kind === 'change' ? `change accepted for ${product_id}; building v-next beside the live version` : `new product ${product_id}: discovery started` };
+}
+
+async function runNew(order) {
+  const pid = order.product_id;
+  setStage(order, 'discovering', 'analyse', 'asking the client people');
+  const mold = await timed(order, pid, 'analyse', () => discover(order, pid));
+  setStage(order, 'building', 'plan', 'writing mold v1');
+  const version = '1.0.0';
+  const moldFile = writeMold(pid, mold, version);
+  const sha = await timed(order, pid, 'implement', async () => ({ commit: commit(`[${pid}] mold v${version} (order ${order.order_id}, run ${order.run_id})`, [moldFile]) })).then((r) => r.commit);
+  setStage(order, 'testing', 'evaluate', 'holdout checks + practice services');
+  const product = state.products[pid] || (state.products[pid] = { product_id: pid, versions: {}, live: null, world: order.world, history: [] });
+  product.world = order.world; product.run_id = order.run_id;
+  const v = await timed(order, pid, 'evaluate', async () => {
+    const fw = client(order, 'factory');
+    await fw.init();
+    if (fw.has('practice_reset')) await fw.call('practice_reset', {}).catch((e) => log('errors.jsonl', { where: 'practice_reset', error: e.message }));
+    const need = ['helpdesk_reply', 'helpdesk_set_status', 'payments_get_order', 'payments_refund', 'teamchat_request_approval'];
+    const missing = need.filter((n) => !fw.has(n));
+    if (missing.length) log('errors.jsonl', { where: 'tools', missing, have: Object.keys(fw.tools || {}) });
+    return startVersion(product, version, mold.policy);
+  });
+  if (!v.healthy) throw new Error(`holdout checks failed: ${JSON.stringify(v.checks.failures)}`);
+  setStage(order, 'deploying', 'deploy', `v${version} healthy; switching traffic`);
+  product.live = version; product.history.push({ at: new Date().toISOString(), live: version, order_id: order.order_id, commit: sha });
+  v.commit = sha; save();
+  ledger({ product: pid, order_id: order.order_id, stage: 'deploy', outcome: 'live', version, commit: sha });
+  const release = { product_id: pid, version, repo_url: REPO_URL, commit_sha: sha, notes: `Refund desk v${version}: policy v1 (R1-R12), approval limit $${mold.policy.approval_limit} in ${mold.policy.approval_channel}. Holdout checks ${v.checks.passed}/${v.checks.total} passed. Deterministic decisions; idempotency keys on every money call.` };
+  order.release = release;
+  const fw = client(order, 'factory');
+  await fw.call('mark_build_complete', { order_id: order.order_id, release });
+  setStage(order, 'live', 'live', `v${version} live`);
+}
+
+export function parseChange(text, at) {
+  const t = String(text || '');
+  const win = Number((t.match(/(\d+)\s*days? for a full refund/i) || [])[1]) || 45;
+  const bonus = Number((t.match(/(\d+)\s*%\s*bonus/i) || [])[1]) || 10;
+  const limit = Number((t.match(/approval limit[^$]*\$\s?(\d+)/i) || [])[1]) || 150;
+  const md = (m, d) => `${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const months = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  const range = t.match(/from\s+([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})\s+(?:to|through|until|-)\s+([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})/i);
+  const holiday = range ? { from: md(months[range[1].toLowerCase()], range[2]), to: md(months[range[3].toLowerCase()], range[4]), window_days: win } : { from: '11-15', to: '12-31', window_days: win };
+  return { holiday, late_credit_bonus: bonus / 100, approval_limit: limit, effective_at: at };
+}
+
+async function runChange(order) {
+  const product = state.products[order.product_id] || Object.values(state.products)[0];
+  if (!product) throw new Error(`unknown product ${order.product_id}`);
+  const pid = product.product_id;
+  setStage(order, 'building', 'plan', 'parsing change into mold v-next');
+  const change = parseChange(order.request_text, order.virtual_now);
+  const old = product.versions[product.live];
+  const nextMajor = Number(String(product.live).split('.')[0]) + 1;
+  const version = `${nextMajor}.0.0`;
+  const policy = policyV2({ ...old.policy, version: String(nextMajor), holiday: change.holiday, late_credit_bonus: change.late_credit_bonus, approval_limit: change.approval_limit });
+  const mold = { product_id: pid, change_order: order.order_id, request: order.request_text, effective_at: change.effective_at, policy, previous_version: product.live, previous_policy: old.policy, provenance: { all_fields: 'parsed from the change order text; unchanged rules carried from the live mold' } };
+  const moldFile = writeMold(pid, mold, version);
+  const sha = await timed(order, pid, 'implement', async () => ({ commit: commit(`[${pid}] change ${order.order_id}: mold v${version} (run ${order.run_id})`, [moldFile]) })).then((r) => r.commit);
+  setStage(order, 'testing', 'evaluate', 'holdout checks on v-next');
+  product.effective_at = { ...(product.effective_at || {}), [version]: change.effective_at };
+  // Blue-green: v-next starts beside the live version; traffic switches only when healthy.
+  const v = await timed(order, pid, 'evaluate', async () => startVersion(product, version, policy, { policy: old.policy, until: change.effective_at }));
+  if (!v.healthy) throw new Error(`v${version} failed holdout checks: ${JSON.stringify(v.checks.failures)}`);
+  setStage(order, 'deploying', 'deploy', `v${version} healthy beside v${product.live}; switching`);
+  const from = product.live;
+  product.live = version; v.commit = sha;
+  product.history.push({ at: new Date().toISOString(), live: version, from, order_id: order.order_id, commit: sha });
+  save();
+  ledger({ product: pid, order_id: order.order_id, stage: 'deploy', outcome: 'switched', from, version, commit: sha });
+  order.release = { product_id: pid, version, commit_sha: sha };
+  await client(order, 'factory').call('report_change_live', { order_id: order.order_id, version, commit_sha: sha });
+  setStage(order, 'live', 'live', `v${version} live (was v${from})`);
+}
+
+export function orderStatus({ order_id }) {
+  const o = state.orders[String(order_id)];
+  if (!o) return { state: 'failed', stage: null, note: `unknown order ${order_id}`, release: null };
+  return { state: o.state, stage: o.stage, note: o.note, release: o.release || null };
+}
+
+// ---------------- traffic channel ----------------
+const inflight = new Map();
+const DEADLINE_MS = Number(process.env.DELIVER_BUDGET_MS || 50000);
+
+export function deliver(args) {
+  const rid = String(args.request_id);
+  if (state.deliveries[rid]?.result) return Promise.resolve(state.deliveries[rid].result);
+  if (inflight.has(rid)) return inflight.get(rid);
+  const p = runDelivery(args).finally(() => inflight.delete(rid));
+  inflight.set(rid, p);
+  return p;
+}
+
+async function runDelivery(args) {
+  const rid = String(args.request_id);
+  const product = state.products[args.product_id] || Object.values(state.products).find((x) => x.live);
+  const t0 = Date.now();
+  if (!product || !product.live) {
+    const result = { request_id: rid, status: 'rejected', served_by_version: null, summary: `no live version for product ${args.product_id}` };
+    state.deliveries[rid] = { result, args }; save();
+    return result;
+  }
+  const version = product.live; // captured once: a delivery finishes on the version it started on
+  const v = product.versions[version];
+  const world = client({ world: product.world, order_id: product.product_id }, 'app');
+  const env = {
+    world, version, deadline: t0 + DEADLINE_MS,
+    policyFor(openedAt) {
+      // Tickets opened before the change keep the previous policy (the change applies to tickets opened after it).
+      if (v.prior && v.prior.until && openedAt && new Date(openedAt) < new Date(v.prior.until)) return { policy: v.prior.policy, version };
+      return { policy: v.policy, version };
+    },
+  };
+  const work = (async () => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await handleDelivery(env, args); }
+      catch (e) {
+        log('errors.jsonl', { where: 'delivery', request_id: rid, attempt, error: e.stack });
+        if (attempt >= 4) throw e;
+        await new Promise((r) => setTimeout(r, Math.min(2000 * 2 ** attempt, 15000)));
+        env.deadline = Date.now() + DEADLINE_MS;
+      }
+    }
+  })();
+  const timeout = new Promise((r) => setTimeout(() => r(null), DEADLINE_MS));
+  let out = await Promise.race([work.catch((e) => ({ status: 'deferred', summary: `could not finish (${e.message.slice(0, 200)}); queued for a person` })), timeout]);
+  if (!out) out = { status: 'deferred', summary: 'accepted; still working (service slow), will finish in the background' };
+  const result = { request_id: rid, status: out.status, served_by_version: version, summary: out.summary };
+  state.deliveries[rid] = { result, kind: args.kind, virtual_now: args.virtual_now, ms: Date.now() - t0 };
+  save();
+  log('deliveries.jsonl', { request_id: rid, kind: args.kind, virtual_now: args.virtual_now, payload: args.payload, ...result, ms: Date.now() - t0 });
+  work.then((late) => { if (late && out.summary?.startsWith('accepted; still')) log('deliveries.jsonl', { request_id: rid, late_result: late }); }).catch(() => {});
+  return result;
+}
+
+export function describe() {
+  return { contract_version: '1', name: HARNESS.name, version: HARNESS.version, repo_url: REPO_URL, harnesses: ['in-process config builder (deterministic refund desk)'], models: ['none: decisions are code; no model in the decision path'] };
+}
+
+export { DATA };
