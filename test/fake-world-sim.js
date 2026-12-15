@@ -88,7 +88,7 @@ http.createServer(async (req, res) => {
 
 // ---- driver ----
 fs.rmSync('data-sim', { recursive: true, force: true });
-const door = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT: DOOR_PORT, SIMHOURS_SECRET: SECRET, DATA_DIR: 'data-sim', REPO_URL: 'https://example.invalid/repo' }, stdio: 'inherit' });
+const door = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT: DOOR_PORT, SIMHOURS_SECRET: SECRET, DATA_DIR: 'data-sim', GIT_COMMIT: '0', GIT_PUSH: '0', REPO_URL: 'https://example.invalid/repo' }, stdio: 'inherit' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let rid = 0;
 async function call(name, args) {

@@ -2,7 +2,7 @@
 // -> deploy -> release, keeps the version table (blue-green), and routes deliveries.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { McpClient } from './mcpclient.js';
 import { POLICY_V1, policyV2 } from './policy.js';
@@ -18,9 +18,17 @@ function sh(args) {
   try { return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; }
 }
 function commit(message, files) {
+  if (process.env.GIT_COMMIT === '0') return process.env.COMMIT_SHA || 'rehearsal-no-commit';
   if (files?.length) sh(['add', ...files]);
   sh(['-c', 'user.name=halden-harness', '-c', 'user.email=harness@localhost', 'commit', '--allow-empty', '-m', message]);
-  return sh(['rev-parse', 'HEAD']) || process.env.COMMIT_SHA || 'nogit';
+  const sha = sh(['rev-parse', 'HEAD']) || process.env.COMMIT_SHA || 'nogit';
+  // Publish the commit so the release record's sha exists at repo_url. In the background: a slow push never delays a release.
+  if (process.env.GIT_PUSH !== '0') {
+    const p = spawn('git', ['push', '-q', 'origin', 'HEAD'], { cwd: ROOT, stdio: 'ignore' });
+    p.on('exit', (code) => log('ledger.jsonl', { stage: 'publish', commit: sha, outcome: code === 0 ? 'pushed' : `push failed (${code})` }));
+    p.on('error', () => {});
+  }
+  return sha;
 }
 
 function ledger(entry) { log('ledger.jsonl', { harness: 'in-process config builder', model: 'none (deterministic code)', tokens: 0, cost: 0, ...entry }); }
