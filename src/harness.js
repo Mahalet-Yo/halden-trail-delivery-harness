@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { McpClient } from './mcpclient.js';
 import { POLICY_V1, policyV2 } from './policy.js';
 import { handleDelivery, handleApproval } from './desk.js';
-import { state, save, log, DATA } from './store.js';
+import { state, save, log, DATA, startRun } from './store.js';
 import { runChecks } from '../checks/holdout.js';
 import { openHome, openIssue, closeIssue, commitStage } from './home.js';
 
@@ -167,6 +167,7 @@ function startVersion(product, version, policy, prior) {
 
 export async function submitOrder(args) {
   const id = String(args.order_id);
+  if (realWorld(args.world) && startRun(args.run_id)) log('orders.jsonl', { order_id: id, note: `new run ${args.run_id}: earlier run's state archived to data/runs` });
   if (state.orders[id]) return { accepted: true, product_id: state.orders[id].product_id, message: `order ${id} already received (state ${state.orders[id].state})` };
   const kind = args.kind || 'new_product';
   const product_id = kind === 'change' ? args.product_id : `${slug(args.client_name)}-refund-desk`;
@@ -393,7 +394,7 @@ export async function recoverFailed() {
   let lines = [];
   try { lines = fs.readFileSync(path.join(DATA, 'deliveries.jsonl'), 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l)); } catch { return; }
   state.recoverTries ||= {};
-  const failed = lines.filter((d) => d.status === 'deferred' && /^could not finish/.test(d.summary || '') && d.payload && !state.recovered[d.request_id] && (state.recoverTries[d.request_id] || 0) < 3);
+  const failed = lines.filter((d) => d.status === 'deferred' && /^could not finish/.test(d.summary || '') && d.payload && (!state.run_started_at || d.at >= state.run_started_at) && !state.recovered[d.request_id] && (state.recoverTries[d.request_id] || 0) < 3);
   for (const d of failed) {
     state.recoverTries[d.request_id] = (state.recoverTries[d.request_id] || 0) + 1;
     const product = state.products[d.product_id] || Object.values(state.products).find((x) => x.live && !x.synthetic);

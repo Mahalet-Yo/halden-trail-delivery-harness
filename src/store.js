@@ -14,6 +14,25 @@ function writeNow() {
   try { fs.writeFileSync(FILE + '.tmp', json); fs.renameSync(FILE + '.tmp', FILE); }
   catch { fs.writeFileSync(FILE, json); }
 }
+// A new run reuses order ids and ticket ids (halden-order-1, TK-101...), so
+// state from an earlier run must not answer for it. Archive it and start clean.
+export function startRun(run_id) {
+  if (!run_id) return false;
+  const prev = state.run_id || Object.values(state.orders || {}).find((o) => o.run_id)?.run_id;
+  if (prev === run_id) return false;
+  if (prev) {
+    const dir = path.join(DATA, 'runs');
+    fs.mkdirSync(dir, { recursive: true });
+    try { fs.writeFileSync(path.join(dir, `state-${prev}.json`), JSON.stringify(state, null, 1)); } catch { /* archive is best effort */ }
+  }
+  const keep = { publicBase: state.publicBase };
+  for (const k of Object.keys(state)) delete state[k];
+  for (const k of ['orders', 'products', 'deliveries', 'tickets', 'approvals', 'approvalKeys', 'events', 'actions', 'webhooks']) state[k] = {};
+  Object.assign(state, keep, { run_id, run_started_at: new Date().toISOString() });
+  writeNow();
+  return !!prev;
+}
+
 let timer = null;
 export function save() {
   if (timer) return;

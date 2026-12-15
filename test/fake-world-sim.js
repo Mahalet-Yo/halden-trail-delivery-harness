@@ -204,6 +204,16 @@ try {
   expect(issues.length === 2 && issues.every((i) => i.state === 'closed'), `issues opened and closed (${issues.map((i) => '#' + i.number + ' ' + i.state).join(', ')})`);
   expect(/^[0-9a-f]{40}$/.test(world.marked.release.commit_sha), 'release record carries a real commit sha');
   expect(fs.existsSync(`${home}/app/desk.js`) && fs.existsSync(`${home}/mold.json`) && !fs.existsSync(`${home}/checks`), 'product repo has mold + app code, no holdout checks');
+
+  // A second run reuses the same order id and ticket ids: it must build fresh and act again.
+  world.marked = null;
+  const n1 = await call('submit_order', { order_id: 'O1', run_id: 'RUN2', kind: 'new_product', client_name: 'Halden Trail', request_text: 'refund desk', world: worldArg, virtual_now: '2026-12-14T08:00:00Z' });
+  for (let i = 0; i < 50 && !world.marked; i++) await sleep(100);
+  const st2 = await call('order_status', { order_id: 'O1' });
+  const n2 = await del('req-T1', 'ticket.created', { ticket_id: 'T1' });
+  expect(!/already received/.test(n1.message) && !!world.marked && st2.release === '1.0.0', `new run rebuilds the same order id (${n1.message})`);
+  expect(n2.served_by_version === '1.0.0' && !/already handled/.test(n2.summary), `new run acts on a reused request id (${n2.summary})`);
+  expect(fs.readdirSync('data-sim/runs').some((f) => f.includes('RUN1')), 'previous run state archived');
 } catch (e) { console.error(e); fails.push(String(e)); }
 console.log(fails.length ? `\n${fails.length} FAILED` : '\nALL PASSED');
 door.kill(); process.exit(fails.length ? 1 : 0);
