@@ -46,7 +46,13 @@ async function handle(item) {
   const e = new Error(`could not find a tool call in relay item (kind ${kind})`); e.code = 'bad_request'; throw e;
 }
 
-async function onItem(relay, item) {
+// The relay serves one request at a time per MCP session, so each poller has its own
+// session, and acks/replies go through separate sessions instead of queueing behind a long poll.
+let repliers = [], nextReplier = 0;
+const replier = () => repliers[nextReplier++ % repliers.length];
+
+async function onItem(_poller, item) {
+  const relay = replier();
   const mid = pickId(item, 'message_id');
   const redacted = JSON.parse(JSON.stringify(item, (k, v) => (/token|secret/i.test(k) ? '[redacted]' : v)));
   log('relay.jsonl', { item: redacted });
@@ -59,21 +65,22 @@ async function onItem(relay, item) {
   catch (e) { reply = { message_id: mid, error: { code: e.code || 'internal_error', message: String(e.message).slice(0, 300) } }; log('errors.jsonl', { where: 'relay', message_id: mid, error: e.stack }); }
   if (reply.output !== undefined && (reply.output === null || typeof reply.output !== 'object')) reply.output = { value: reply.output };
   const r = await relay.call('endpoint_reply', reply, { retries: 4 }).catch((e) => ({ error: e.message }));
-  log('relay.jsonl', { replied: mid, status: r?.status ?? r?.error });
+  log('relay.jsonl', { replied: mid, status: r?.status ?? r?.error, ms_after_sent: item.sent_at ? Date.now() - Date.parse(item.sent_at) : undefined });
 }
 
-async function poll(relay, n) {
+async function poll(n, key) {
+  const relay = new McpClient(`${BASE}/api/mcp/relay`, key, `relay-poll-${n}`, { quiet: true, timeoutMs: 45000 });
   for (;;) {
     let r;
     try { r = await relay.call('endpoint_inbox_next', { wait_s: 20 }, { retries: 2 }); }
     catch (e) { log('relay.jsonl', { poller: n, error: e.message }); await sleep(3000); continue; }
-    if (r?.item) onItem(relay, r.item).catch((e) => log('errors.jsonl', { where: 'relay item', error: e.stack }));
+    if (r?.item) onItem(n, r.item).catch((e) => log('errors.jsonl', { where: 'relay item', error: e.stack }));
   }
 }
 
 export function startRelay(key) {
-  const relay = new McpClient(`${BASE}/api/mcp/relay`, key, 'relay', { quiet: true });
-  console.log(`relay: connecting to ${BASE}/api/mcp/relay with ${POLLERS} pollers`);
-  relay.init().then(() => console.log(`relay: connected (tools: ${Object.keys(relay.tools || {}).join(', ')})`)).catch((e) => console.log(`relay: connect failed, retrying (${e.message})`));
-  for (let i = 0; i < POLLERS; i++) poll(relay, i);
+  repliers = Array.from({ length: Number(process.env.RELAY_REPLIERS || 3) }, (_, i) => new McpClient(`${BASE}/api/mcp/relay`, key, `relay-reply-${i}`, { quiet: true, timeoutMs: 15000 }));
+  console.log(`relay: connecting to ${BASE}/api/mcp/relay with ${POLLERS} pollers and ${repliers.length} reply sessions`);
+  Promise.all(repliers.map((c) => c.init())).then(() => console.log(`relay: connected (tools: ${Object.keys(repliers[0].tools || {}).join(', ')})`)).catch((e) => console.log(`relay: connect failed, retrying (${e.message})`));
+  for (let i = 0; i < POLLERS; i++) poll(i, key);
 }

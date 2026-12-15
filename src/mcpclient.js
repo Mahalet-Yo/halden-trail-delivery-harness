@@ -6,8 +6,8 @@ const TRANSIENT = /\b(503|502|504|429|unavailable|temporar|timeout|timed out|ECO
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class McpClient {
-  constructor(url, token, label = 'world', { quiet = false } = {}) {
-    this.url = url; this.token = token; this.label = label; this.quiet = quiet;
+  constructor(url, token, label = 'world', { quiet = false, timeoutMs = 30000 } = {}) {
+    this.url = url; this.token = token; this.label = label; this.quiet = quiet; this.timeoutMs = timeoutMs;
     this.sid = null; this.protocol = null; this.nextId = 1; this.tools = null; this.initP = null;
   }
 
@@ -16,7 +16,7 @@ export class McpClient {
     const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${this.token}` };
     if (this.sid) headers['mcp-session-id'] = this.sid;
     if (this.protocol) headers['mcp-protocol-version'] = this.protocol;
-    const res = await fetch(this.url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+    const res = await fetch(this.url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(this.timeoutMs) });
     const sid = res.headers.get('mcp-session-id');
     if (sid) this.sid = sid;
     const text = await res.text();
