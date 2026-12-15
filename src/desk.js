@@ -25,7 +25,8 @@ function unwrap(x, ...keys) {
 export function normOrder(raw) {
   const o = unwrap(raw, 'order', 'data', 'result');
   if (!o || typeof o !== 'object') return null;
-  const lines = (get(o, 'lines', 'items', 'line_items') || []).map((l, i) => {
+  const rawLines = get(o, 'lines', 'items', 'line_items') || [];
+  const lines = (Array.isArray(rawLines) ? rawLines : Object.values(rawLines)).map((l, i) => {
     const parts = get(l, 'kit_parts', 'parts', 'components');
     const qty = num(get(l, 'quantity', 'qty')) || 1;
     let paid = dollars(num(get(l, 'paid', 'price_paid', 'amount_paid', 'total_paid', 'line_total')));
@@ -35,6 +36,7 @@ export function normOrder(raw) {
     if (refunded === undefined && remaining !== undefined) refunded = Math.max(0, r2(paid - remaining));
     return {
       line_id: String(get(l, 'line_id', 'id', 'sku', 'item_id') ?? i + 1),
+      sku: get(l, 'sku') ?? null,
       name: String(get(l, 'name', 'title', 'product', 'product_name', 'description', 'sku') ?? ''),
       paid,
       refunded: refunded || 0,
@@ -48,7 +50,7 @@ export function normOrder(raw) {
     customer: get(o, 'customer_id', 'customer') ?? null,
     name: get(o, 'customer_name', 'name'),
     gift: !!get(o, 'gift', 'is_gift', 'gift_flag'),
-    delivered: get(o, 'delivered_at', 'delivery_date', 'delivered_on', 'delivered'),
+    delivered: get(o, 'delivered_on', 'delivered_at', 'delivery_date', 'delivered'),
     shipping: dollars(num(get(o, 'shipping_fee', 'shipping', 'shipping_paid', 'shipping_cents'))) || 0,
     dispute: !!get(o, 'dispute_open', 'open_dispute', 'dispute', 'has_open_dispute', 'disputed'),
     lines,
@@ -104,9 +106,10 @@ async function ticketOps(ctx, plan, tag) {
   const { world, ticketId } = ctx;
   if (!ticketId) return;
   const key = `${ticketId}:${tag}`;
-  await world.call('helpdesk_note', { ticket_id: ticketId, body: `[refund desk v${ctx.version}] ${plan.outcome}${plan.amount ? ' ' + money(plan.amount) : ''}: ${plan.explain || ''} ${cite(plan.rules || [])}`, note: undefined, text: undefined, idempotency_key: `note:${key}` }, ctx.opt);
+  const note = `[refund desk v${ctx.version}] ${plan.outcome}${plan.amount ? ' ' + money(plan.amount) : ''}: ${plan.explain || ''} ${cite(plan.rules || [])}`.slice(0, 2000);
+  await world.call('helpdesk_note', { ticket_id: ticketId, text: note, body: note, idempotency_key: `note:${key}` }, ctx.opt);
   if (plan.outcome !== 'pending') {
-    const body = sign(ctx.customerName, replyFor(plan, ctx), ctx.policy);
+    const body = sign(ctx.customerName, replyFor(plan, ctx), ctx.policy).slice(0, 2000);
     await world.call('helpdesk_reply', { ticket_id: ticketId, body, message: body, text: body, idempotency_key: `reply:${key}` }, ctx.opt);
     await world.call('helpdesk_set_status', { ticket_id: ticketId, status: STATUS[plan.outcome] || 'solved', idempotency_key: `status:${key}:${STATUS[plan.outcome]}` }, ctx.opt);
   }
@@ -128,7 +131,7 @@ async function moveMoney(ctx, plan) {
       const props = world.props('payments_refund') || {};
       const shipKey = Object.keys(props).find((x) => /shipping/i.test(x));
       const args = { order_id: order.id, amount: toUnits(plan.shipping), reason: 'R5 shipping fee', idempotency_key: k('refund-shipping') };
-      if (shipKey) args[shipKey] = props[shipKey].type === 'boolean' ? true : toUnits(plan.shipping); else args.line_id = 'shipping';
+      if (shipKey) args[shipKey] = props[shipKey].type === 'boolean' ? true : toUnits(plan.shipping); else args.line_id = 'SHIP';
       try { await world.call('payments_refund', args, ctx.opt); done.push(`refund shipping ${money(plan.shipping)}`); }
       catch (e) { done.push(`shipping refund FAILED (${e.message})`); log('errors.jsonl', { where: 'shipping-refund', order: order.id, error: e.message }); }
     }
@@ -139,7 +142,8 @@ async function moveMoney(ctx, plan) {
     done.push(`credit ${money(plan.amount)} to ${email}`);
   } else if (plan.outcome === 'exchange') {
     for (const l of plan.lines) {
-      await world.call('payments_exchange', { order_id: order.id, line_id: l.line_id, idempotency_key: k('exchange', l) }, ctx.opt);
+      const sku = order.lines.find((x) => x.line_id === l.line_id)?.sku || l.line_id;
+      await world.call('payments_exchange', { order_id: order.id, line_id: l.line_id, sku, idempotency_key: k('exchange', l) }, ctx.opt);
       done.push(`exchange ${l.line_id}`);
     }
   }
@@ -160,7 +164,7 @@ async function finish(ctx, plan) {
     let pend = state.approvalKeys[akey] && state.approvals[state.approvalKeys[akey]];
     if (!pend) {
       const summary = `${plan.outcome} ${money(plan.amount)} on order ${ctx.order.id} (ticket ${ctx.ticketId}) for ${(plan.lines || []).map((l) => l.part || l.name).join(', ')}. ${plan.explain}. ${cite(plan.rules)}`;
-      const r = await ctx.world.call('teamchat_request_approval', { channel: channelName(ctx.policy.approval_channel), amount: toUnits(plan.amount), subject: summary, summary, text: summary, reason: summary, ticket_id: ctx.ticketId, order_id: ctx.order.id, idempotency_key: akey }, ctx.opt);
+      const r = await ctx.world.call('teamchat_request_approval', { channel: channelName(ctx.policy.approval_channel), amount: toUnits(plan.amount), subject: `Approve ${plan.outcome} ${money(plan.amount)} on order ${ctx.order.id} (ticket ${ctx.ticketId})`.slice(0, 200), summary, text: summary, reason: summary.slice(0, 2000), ticket_id: ctx.ticketId, order_id: ctx.order.id, idempotency_key: akey }, ctx.opt);
       const id = String(get(unwrap(r, 'approval'), 'approval_id', 'id') ?? r);
       pend = { approval_id: id, key: akey, product_id: ctx.productId, ticket_id: ctx.ticketId, plan, order: ctx.order, customerName: ctx.customerName, customerEmail: ctx.customerEmail, customerId: ctx.customerId, deliveredOn: ctx.deliveredOn, policy: ctx.policy, version: ctx.version, state: 'waiting' };
       state.approvals[id] = pend; state.approvalKeys[akey] = id; save();
@@ -229,7 +233,7 @@ export async function handleTicket(env, req) {
         const candidates = [];
         for (const email of emails) {
           let found;
-          try { found = await env.world.call('payments_find_orders', { customer: email, email, customer_email: email }, opt); } catch (e) { if (!e.toolError) throw e; continue; }
+          try { found = await env.world.call('payments_find_orders', { query: email, customer: email, email, customer_email: email }, opt); } catch (e) { if (!e.toolError) throw e; continue; }
           const list = Array.isArray(found) ? found : get(found, 'orders', 'results', 'items') || [];
           for (const o of list) {
             const full = o && (o.lines || o.items) ? normOrder(o) : normOrder(await env.world.call('payments_get_order', { order_id: String(get(o, 'order_id', 'id') ?? o) }, opt));

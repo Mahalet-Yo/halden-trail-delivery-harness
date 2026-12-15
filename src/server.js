@@ -4,6 +4,7 @@
 import http from 'node:http';
 import { handleRpc, once, verifyStandard, handleWorldEvent } from './frontdoor.js';
 import { startRelay } from './relay.js';
+import { recoverFailed } from './harness.js';
 import { state, save, log } from './store.js';
 
 const PORT = Number(process.env.PORT || 8787);
@@ -64,3 +65,4 @@ const server = http.createServer(async (req, res) => {
 server.requestTimeout = 0; server.headersTimeout = 0;
 server.listen(PORT, () => console.log(`front door on http://localhost:${PORT}/mcp  (signing ${SECRET ? 'on' : 'OFF'}${RELAY_KEY ? ', relay on' : ''})`));
 if (RELAY_KEY) startRelay(RELAY_KEY);
+setTimeout(() => recoverFailed().catch((e) => log('errors.jsonl', { where: 'recover', error: e.message })), 3000);

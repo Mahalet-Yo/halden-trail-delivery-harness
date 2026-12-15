@@ -88,6 +88,11 @@ export class McpClient {
         if (r?.isError) { const e = new Error(`${name} error: ${text.slice(0, 500)}`); e.toolError = true; e.text = text; throw e; }
         let out = r?.structuredContent;
         if (out === undefined) { try { out = JSON.parse(text); } catch { out = text; } }
+        // Sim Hours wraps results: {ok, data: {status, replayed, response}, error, grade}.
+        if (out && typeof out === 'object' && 'ok' in out && ('data' in out || 'error' in out)) {
+          if (out.ok === false) { const e = new Error(`${name} error: ${JSON.stringify(out.error).slice(0, 400)}`); e.toolError = true; e.text = JSON.stringify(out.error); e.code = out.error?.code; throw e; }
+          out = out.data && typeof out.data === 'object' && 'response' in out.data ? out.data.response : out.data;
+        }
         if (!this.quiet) log('world.jsonl', { label: this.label, tool: name, args: shaped, ms: Date.now() - t0, ok: true, out });
         return out;
       } catch (e) {

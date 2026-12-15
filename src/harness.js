@@ -310,7 +310,7 @@ async function runDelivery(args) {
   const result = { request_id: rid, status: out.status, served_by_version: version, summary: String(out.summary || '').slice(0, 2000) };
   state.deliveries[rid] = { result, kind: args.kind, virtual_now: args.virtual_now, ms: Date.now() - t0 };
   save();
-  log('deliveries.jsonl', { request_id: rid, kind: args.kind, virtual_now: args.virtual_now, payload: args.payload, ...result, ms: Date.now() - t0 });
+  log('deliveries.jsonl', { request_id: rid, product_id: args.product_id, kind: args.kind, virtual_now: args.virtual_now, payload: args.payload, ...result, ms: Date.now() - t0 });
   work.then((late) => { if (late && out.summary?.startsWith('accepted; still')) log('deliveries.jsonl', { request_id: rid, late_result: late }); }).catch(() => {});
   return result;
 }
@@ -360,6 +360,24 @@ setInterval(async () => {
     } catch (e) { log('errors.jsonl', { where: 'approval poll', approval: pend.approval_id, error: e.message }); }
   }
 }, POLL_MS).unref();
+
+// After a restart, finish deliveries that failed earlier (answered "deferred", so Sim Hours
+// won't resend them). Same idempotency keys, so anything already done is not done twice.
+export async function recoverFailed() {
+  state.recovered ||= {};
+  let lines = [];
+  try { lines = fs.readFileSync(path.join(DATA, 'deliveries.jsonl'), 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l)); } catch { return; }
+  const failed = lines.filter((d) => d.status === 'deferred' && /^could not finish/.test(d.summary || '') && !state.recovered[d.request_id]);
+  for (const d of failed) {
+    const product = state.products[d.product_id] || Object.values(state.products).find((x) => x.live && !x.synthetic);
+    if (!product || !realWorld(product.world)) continue;
+    try {
+      const r = await handleDelivery(makeEnv(product), { request_id: d.request_id, kind: d.kind, virtual_now: d.virtual_now, payload: d.payload });
+      state.recovered[d.request_id] = r; save();
+      log('deliveries.jsonl', { request_id: d.request_id, recovered: true, ...r });
+    } catch (e) { log('errors.jsonl', { where: 'recover', request_id: d.request_id, error: e.message }); }
+  }
+}
 
 export function describe() {
   return { contract_version: '1', name: HARNESS.name, version: HARNESS.version, repo_url: REPO_URL, harnesses: ['in-process config builder (deterministic refund desk)'], models: ['none: decisions are code; no model in the decision path'] };
