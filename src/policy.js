@@ -13,7 +13,7 @@ export const POLICY_V1 = Object.freeze({
   approval_limit: 250,
   late_credit_bonus: 0,
   max_returns_90d: 3,
-  approval_channel: '#refund-approvals',
+  approval_channel: 'refund-approvals',
   signature: 'Halden Trail Support',
 });
 

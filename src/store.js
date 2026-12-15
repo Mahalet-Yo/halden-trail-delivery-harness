@@ -7,7 +7,7 @@ fs.mkdirSync(DATA, { recursive: true });
 const FILE = path.join(DATA, 'state.json');
 
 export const state = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : {};
-for (const k of ['orders', 'products', 'deliveries', 'tickets', 'approvals', 'approvalKeys', 'events', 'actions']) state[k] ??= {};
+for (const k of ['orders', 'products', 'deliveries', 'tickets', 'approvals', 'approvalKeys', 'events', 'actions', 'webhooks']) state[k] ??= {};
 
 function writeNow() {
   const json = JSON.stringify(state, null, 1);

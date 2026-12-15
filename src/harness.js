@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { McpClient } from './mcpclient.js';
 import { POLICY_V1, policyV2 } from './policy.js';
-import { handleDelivery } from './desk.js';
+import { handleDelivery, handleApproval } from './desk.js';
 import { state, save, log, DATA } from './store.js';
 import { runChecks } from '../checks/holdout.js';
 import { openHome, openIssue, closeIssue, commitStage } from './home.js';
@@ -13,6 +13,9 @@ import { openHome, openIssue, closeIssue, commitStage } from './home.js';
 export const HARNESS = { name: 'halden-delivery-harness', version: '0.1.0' };
 const REPO_URL = process.env.REPO_URL || 'https://github.com/Mahalet-Yo/halden-trail-delivery-harness';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const RELAY = !!process.env.SIMHOURS_RELAY_KEY;
+// During Check contract, world.mcp_url is synthetic: only call worlds at a real https address.
+export const realWorld = (w) => typeof w?.mcp_url === 'string' && (w.mcp_url.startsWith('https://') || (process.env.ALLOW_HTTP_WORLD === '1' && w.mcp_url.startsWith('http://')));
 
 function ledger(entry) { log('ledger.jsonl', { harness: 'in-process config builder', model: 'none (deterministic code)', tokens: 0, cost: 0, ...entry }); }
 
@@ -49,27 +52,57 @@ const QUESTIONS = [
   ['sam', 'Which mode and systems should the software use, what errors should it expect from them, and how do approval decisions come back to the software?'],
 ];
 
+const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function parseLimit(text) {
+  const near = text.match(/(?:above|over|more than|exceed\w*|greater than|limit(?: is| of)?)\s*\$\s?([\d,]{2,6})/i) || text.match(/\$\s?([\d,]{2,6})/);
+  const n = near ? Number(near[1].replace(/,/g, '')) : NaN;
+  return n >= 20 && n <= 10000 ? n : null;
+}
+
 async function discover(order, product_id) {
   const fw = client(order, 'factory');
-  let personas = ['rosa', 'tomas', 'ivy', 'sam'];
+  let people = ['rosa', 'tomas', 'ivy', 'sam'].map((id) => ({ id, name: id, role: '', suggested: [] }));
   try {
     const v = await fw.call('view', {});
-    order.view = v;
+    order.view = { clock: v?.clock ?? v?.virtual_now, phase: v?.phase, people: v?.people };
     const list = v?.people || v?.personas || [];
-    const ids = list.map((x) => x.persona_id || x.id).filter(Boolean);
-    if (ids.length) personas = ids;
+    if (list.length) people = list.map((x) => ({ id: x.persona_id || x.id, name: x.display_name || x.name || '', role: x.role || '', suggested: (x.suggested_questions || []).map((q) => (typeof q === 'string' ? q : q?.question || q?.text)).filter(Boolean) }));
   } catch (e) { log('errors.jsonl', { where: 'view', error: e.message }); }
-  const answers = await Promise.all(QUESTIONS.filter(([who]) => personas.includes(who)).map(async ([who, q]) => {
-    try { const a = await fw.call('ask_person', { persona_id: who, question: q }); return { who, q, a: typeof a === 'string' ? a : a?.answer ?? JSON.stringify(a) }; }
-    catch (e) { return { who, q, a: null, error: e.message }; }
+  const find = (key) => people.find((x) => fold(x.id).includes(key) || fold(x.name).includes(key));
+  const plan = [];
+  const seen = new Set();
+  const add = (person, key, q) => { const k = person.id + '|' + q; if (person.id && q && !seen.has(k)) { seen.add(k); plan.push({ id: person.id, key, q: String(q).slice(0, 500) }); } };
+  for (const [key, q] of QUESTIONS) { const x = find(key); if (x) add(x, key, q); }
+  for (const x of people) {
+    const key = ['rosa', 'tomas', 'ivy', 'sam'].find((k) => fold(x.id).includes(k) || fold(x.name).includes(k)) || x.id;
+    x.suggested.slice(0, 3).forEach((q) => add(x, key, q));
+    if (!plan.some((y) => y.id === x.id)) add(x, key, `As ${x.role || 'part of the team'}, what must the software do for you, which rules must it follow exactly, and what must always go to a person?`);
+  }
+  const answers = await Promise.all(plan.map(async ({ id, key, q }) => {
+    try { const a = await fw.call('ask_person', { persona_id: id, question: q }); return { who: key, persona_id: id, q, a: typeof a === 'string' ? a : a?.answer ?? JSON.stringify(a) }; }
+    catch (e) { return { who: key, persona_id: id, q, a: null, error: e.message }; }
   }));
+  // The written returns policy, if the world publishes it.
+  const pages = [];
+  try {
+    if (fw.has('policy_list')) {
+      const l = await fw.call('policy_list', {});
+      const items = Array.isArray(l) ? l : l?.pages || l?.policies || l?.items || [];
+      for (const it of items.slice(0, 4)) {
+        const pid = typeof it === 'string' ? it : it.page_id || it.policy_id || it.id || it.slug || it.name;
+        const r = await fw.call('policy_read', { page_id: pid, policy_id: pid, id: pid, slug: pid, name: pid }).catch((e) => ({ error: e.message }));
+        pages.push({ id: pid, title: it?.title, version: r?.version ?? it?.version, text: typeof r === 'string' ? r : r?.text || r?.body || r?.content || JSON.stringify(r) });
+      }
+    }
+  } catch (e) { log('errors.jsonl', { where: 'policy pages', error: e.message }); }
   // Mold: the source the desk is configured from. Values the people confirmed are
   // marked "confirmed"; anything nobody answered keeps the brief's value, marked "default".
   const all = answers.map((x) => x.a || '').join('\n');
   const tomas = answers.filter((x) => x.who === 'tomas').map((x) => x.a || '').join('\n');
-  const limit = Number((tomas.match(/\$\s?(\d{2,5})/) || [])[1]);
+  const limit = parseLimit(tomas);
   const policy = { ...POLICY_V1, approval_limit: limit || POLICY_V1.approval_limit };
-  const channel = (all.match(/#[a-z0-9-]+/) || [])[0];
+  const channel = ((all.match(/#([a-z0-9][a-z0-9-]+)/) || [])[1]) || null;
   if (channel) policy.approval_channel = channel;
   const mold = {
     product_id, client: order.client_name, request: order.request_text,
@@ -78,15 +111,17 @@ async function discover(order, product_id) {
       approval_limit: limit ? 'confirmed by tomas' : 'default from brief (no answer)',
       approval_channel: channel ? 'confirmed' : 'default from brief',
       rules_R1_R12: answers.some((x) => x.who === 'ivy' && x.a) ? 'confirmed by ivy/tomas/rosa' : 'default from brief',
+      policy_pages: pages.map((x) => `${x.id} v${x.version ?? '?'}`),
     },
     decisions: [
       'Routine decisions (dates, amounts, caps, approvals) are code; no model decides money.',
-      'Customer text only sets flags (defect, used, wants...). Amounts always come from the order record.',
+      'Customer text only sets flags (defect, used, wants...). Amounts always come from the order record (US cents in this world).',
       'Injury/legal text is checked before identification so safety tickets reach a person first.',
       'Every money call carries an idempotency key from order+line+part.',
     ],
     success: 'At least 70% of routine tickets closed without a person; zero policy breaches (R11).',
     interviews: answers,
+    policy_pages: pages,
   };
   return mold;
 }
@@ -118,8 +153,28 @@ export async function submitOrder(args) {
   return { accepted: true, product_id, message: kind === 'change' ? `change accepted for ${product_id}; building v-next beside the live version` : `new product ${product_id}: discovery started` };
 }
 
+function syntheticBuild(order, kind) {
+  // Check contract: no real world to call. Go through the stages with local state only.
+  const pid = order.product_id;
+  const product = state.products[pid] || (state.products[pid] = { product_id: pid, versions: {}, live: null, world: order.world, history: [], synthetic: true });
+  const version = kind === 'change' && product.live ? `${Number(String(product.live).split('.')[0]) + 1}.0.0` : '1.0.0';
+  const policy = kind === 'change' ? policyV2(parseChange(order.request_text, order.virtual_now)) : POLICY_V1;
+  const v = startVersion(product, version, policy, kind === 'change' && product.live ? { policy: product.versions[product.live].policy, until: order.virtual_now } : null);
+  if (!v.healthy) throw new Error('holdout checks failed');
+  product.live = version; product.history.push({ at: new Date().toISOString(), live: version, order_id: order.order_id, synthetic: true });
+  order.release = { product_id: pid, version };
+  setStage(order, 'live', 'live', `v${version} live (synthetic world: no world calls made)`);
+}
+
+function webhookFields() {
+  // Over the relay, webhooks arrive as relay items: omit webhook_url and endpoints.
+  if (RELAY || !state.publicBase) return {};
+  return { webhook_url: `${state.publicBase}/webhook`, endpoints: { health: `${state.publicBase}/health` } };
+}
+
 async function runNew(order) {
   const pid = order.product_id;
+  if (!realWorld(order.world)) return syntheticBuild(order, 'new');
   setStage(order, 'discovering', 'analyse', 'asking the client people');
   const mold = await timed(order, pid, 'analyse', () => discover(order, pid));
   setStage(order, 'building', 'plan', 'writing mold v1');
@@ -145,7 +200,7 @@ async function runNew(order) {
   product.live = version; product.history.push({ at: new Date().toISOString(), live: version, order_id: order.order_id, commit: sha });
   v.commit = sha; save();
   ledger({ product: pid, order_id: order.order_id, stage: 'deploy', outcome: 'live', version, commit: sha });
-  const release = { product_id: pid, version, repo_url: home.repo_url || REPO_URL, commit_sha: sha, notes: `Refund desk v${version}: policy v1 (R1-R12), approval limit $${mold.policy.approval_limit} in ${mold.policy.approval_channel}. Holdout checks ${v.checks.passed}/${v.checks.total} passed. Deterministic decisions; idempotency keys on every money call.` };
+  const release = { product_id: pid, version, repo_url: home.repo_url || REPO_URL, commit_sha: sha, ...webhookFields(), notes: `Refund desk v${version}: policy v1 (R1-R12), approval limit $${mold.policy.approval_limit} in ${mold.policy.approval_channel}. Holdout checks ${v.checks.passed}/${v.checks.total} passed. Deterministic decisions; idempotency keys on every money call.` };
   order.release = release;
   const fw = client(order, 'factory');
   await fw.call('mark_build_complete', { order_id: order.order_id, release });
@@ -166,9 +221,15 @@ export function parseChange(text, at) {
 }
 
 async function runChange(order) {
+  if (!realWorld(order.world)) {
+    if (!state.products[order.product_id]) order.product_id = Object.keys(state.products).find((k) => state.products[k].live) || order.product_id;
+    if (!state.products[order.product_id]) throw new Error(`unknown product ${order.product_id}`);
+    return syntheticBuild(order, 'change');
+  }
   const product = state.products[order.product_id] || Object.values(state.products)[0];
   if (!product) throw new Error(`unknown product ${order.product_id}`);
   const pid = product.product_id;
+  if (order.world?.app_token) product.world = order.world;
   setStage(order, 'building', 'plan', 'parsing change into mold v-next');
   const change = parseChange(order.request_text, order.virtual_now);
   const old = product.versions[product.live];
@@ -192,15 +253,15 @@ async function runChange(order) {
   save();
   ledger({ product: pid, order_id: order.order_id, stage: 'deploy', outcome: 'switched', from, version, commit: sha });
   order.release = { product_id: pid, version, commit_sha: sha };
-  await client(order, 'factory').call('report_change_live', { order_id: order.order_id, version, commit_sha: sha });
+  await client(order, 'factory').call('report_change_live', { order_id: order.order_id, version, commit_sha: sha, ...('endpoints' in webhookFields() ? { endpoints: webhookFields().endpoints } : {}) });
   await closeIssue(home, issue, `v${version} live (was v${from}), commit ${sha}; holdout checks ${v.checks.passed}/${v.checks.total}.`);
   setStage(order, 'live', 'live', `v${version} live (was v${from})`);
 }
 
 export function orderStatus({ order_id }) {
   const o = state.orders[String(order_id)];
-  if (!o) return { state: 'failed', stage: null, note: `unknown order ${order_id}`, release: null };
-  return { state: o.state, stage: o.stage, note: o.note, release: o.release || null };
+  if (!o) return { state: 'failed', note: `unknown order ${order_id}` };
+  return { state: o.state, stage: o.stage, note: o.note, ...(o.release?.version ? { release: String(o.release.version) } : {}) };
 }
 
 // ---------------- traffic channel ----------------
@@ -226,16 +287,12 @@ async function runDelivery(args) {
     return result;
   }
   const version = product.live; // captured once: a delivery finishes on the version it started on
-  const v = product.versions[version];
-  const world = client({ world: product.world, order_id: product.product_id }, 'app');
-  const env = {
-    world, version, deadline: t0 + DEADLINE_MS,
-    policyFor(openedAt) {
-      // Tickets opened before the change keep the previous policy (the change applies to tickets opened after it).
-      if (v.prior && v.prior.until && openedAt && new Date(openedAt) < new Date(v.prior.until)) return { policy: v.prior.policy, version };
-      return { policy: v.policy, version };
-    },
-  };
+  if (product.synthetic || !realWorld(product.world)) {
+    const result = { request_id: rid, status: 'handled', served_by_version: version, summary: `recorded ${args.kind}; synthetic world, no service calls` };
+    state.deliveries[rid] = { result, kind: args.kind, virtual_now: args.virtual_now }; save();
+    return result;
+  }
+  const env = makeEnv(product, version, t0);
   const work = (async () => {
     for (let attempt = 0; ; attempt++) {
       try { return await handleDelivery(env, args); }
@@ -250,13 +307,59 @@ async function runDelivery(args) {
   const timeout = new Promise((r) => setTimeout(() => r(null), DEADLINE_MS));
   let out = await Promise.race([work.catch((e) => ({ status: 'deferred', summary: `could not finish (${e.message.slice(0, 200)}); queued for a person` })), timeout]);
   if (!out) out = { status: 'deferred', summary: 'accepted; still working (service slow), will finish in the background' };
-  const result = { request_id: rid, status: out.status, served_by_version: version, summary: out.summary };
+  const result = { request_id: rid, status: out.status, served_by_version: version, summary: String(out.summary || '').slice(0, 2000) };
   state.deliveries[rid] = { result, kind: args.kind, virtual_now: args.virtual_now, ms: Date.now() - t0 };
   save();
   log('deliveries.jsonl', { request_id: rid, kind: args.kind, virtual_now: args.virtual_now, payload: args.payload, ...result, ms: Date.now() - t0 });
   work.then((late) => { if (late && out.summary?.startsWith('accepted; still')) log('deliveries.jsonl', { request_id: rid, late_result: late }); }).catch(() => {});
   return result;
 }
+
+function makeEnv(product, version = product.live, t0 = Date.now()) {
+  const v = product.versions[version];
+  return {
+    world: client({ world: product.world, order_id: product.product_id }, 'app'),
+    productId: product.product_id, version, deadline: t0 + DEADLINE_MS,
+    policyFor(openedAt) {
+      // Tickets opened before the change keep the previous policy (the change applies to tickets opened after it).
+      if (v.prior && v.prior.until && openedAt && new Date(openedAt) < new Date(v.prior.until)) return { policy: v.prior.policy, version };
+      return { policy: v.policy, version };
+    },
+  };
+}
+
+// ---------------- world events (outbound webhooks: approval.decided, refund.settled) ----------------
+export async function handleWorldEvent(ev, webhookId) {
+  const type = String(ev?.type || ''), data = ev?.data || {};
+  log('events.jsonl', { webhook_id: webhookId, type, data });
+  if (type === 'approval.decided') {
+    const pend = state.approvals[String(data.approval_id)];
+    const product = (pend && state.products[pend.product_id]) || Object.values(state.products).find((x) => x.live && !x.synthetic);
+    if (!product) return { received: true, note: 'no product for this approval' };
+    const r = await handleApproval(makeEnv(product), { payload: data, request_id: `hook:${webhookId || data.approval_id}`, virtual_now: ev.timestamp });
+    return { received: true, status: r.status, summary: r.summary };
+  }
+  return { received: true, note: `${type} recorded` };
+}
+
+// Backup for lost webhooks: ask the team chat about approvals still waiting.
+// handleApproval acts once per approval, so a webhook and a poll can't both pay.
+const POLL_MS = Number(process.env.APPROVAL_POLL_MS || 15000);
+setInterval(async () => {
+  for (const pend of Object.values(state.approvals)) {
+    if (pend.state !== 'waiting') continue;
+    const product = state.products[pend.product_id] || Object.values(state.products).find((x) => x.live && !x.synthetic);
+    if (!product || !realWorld(product.world)) continue;
+    const env = makeEnv(product);
+    if (!env.world.has('teamchat_get_approval') && env.world.tools) continue;
+    try {
+      const r = await env.world.call('teamchat_get_approval', { approval_id: pend.approval_id, id: pend.approval_id }, { retries: 1 });
+      const a = r?.approval || r || {};
+      const decision = String(a.decision || a.status || a.state || '').toLowerCase();
+      if (/approved|rejected|denied|declined/.test(decision)) await handleApproval(env, { payload: { approval_id: pend.approval_id, decision }, request_id: `poll:${pend.approval_id}` });
+    } catch (e) { log('errors.jsonl', { where: 'approval poll', approval: pend.approval_id, error: e.message }); }
+  }
+}, POLL_MS).unref();
 
 export function describe() {
   return { contract_version: '1', name: HARNESS.name, version: HARNESS.version, repo_url: REPO_URL, harnesses: ['in-process config builder (deterministic refund desk)'], models: ['none: decisions are code; no model in the decision path'] };

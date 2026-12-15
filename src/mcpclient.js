@@ -6,8 +6,8 @@ const TRANSIENT = /\b(503|502|504|429|unavailable|temporar|timeout|timed out|ECO
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class McpClient {
-  constructor(url, token, label = 'world') {
-    this.url = url; this.token = token; this.label = label;
+  constructor(url, token, label = 'world', { quiet = false } = {}) {
+    this.url = url; this.token = token; this.label = label; this.quiet = quiet;
     this.sid = null; this.protocol = null; this.nextId = 1; this.tools = null; this.initP = null;
   }
 
@@ -88,10 +88,10 @@ export class McpClient {
         if (r?.isError) { const e = new Error(`${name} error: ${text.slice(0, 500)}`); e.toolError = true; e.text = text; throw e; }
         let out = r?.structuredContent;
         if (out === undefined) { try { out = JSON.parse(text); } catch { out = text; } }
-        log('world.jsonl', { label: this.label, tool: name, args: shaped, ms: Date.now() - t0, ok: true, out });
+        if (!this.quiet) log('world.jsonl', { label: this.label, tool: name, args: shaped, ms: Date.now() - t0, ok: true, out });
         return out;
       } catch (e) {
-        log('world.jsonl', { label: this.label, tool: name, args, ms: Date.now() - t0, ok: false, error: String(e.message || e) });
+        log(this.quiet ? 'relay.jsonl' : 'world.jsonl', { label: this.label, tool: name, ms: Date.now() - t0, ok: false, error: String(e.message || e), ...(this.quiet ? {} : { args }) });
         if (e.status === 404 || /session/i.test(e.message || '')) { this.sid = null; this.initP = null; }
         const transient = TRANSIENT.test(e.message || '') || e.status >= 500 || e.name === 'TimeoutError';
         if (!transient || attempt >= retries || (deadline && Date.now() > deadline - 3000)) throw e;

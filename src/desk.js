@@ -9,6 +9,12 @@ import { state, save, log, withLock } from './store.js';
 const h = (s) => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 16);
 const get = (o, ...keys) => { if (!o || typeof o !== 'object') return undefined; for (const k of keys) if (o[k] !== undefined && o[k] !== null) return o[k]; return undefined; };
 const num = (x) => (x === undefined || x === null || x === '' ? undefined : Number(String(x).replace(/[$,]/g, '')));
+// The Halden Trail world keeps amounts in US cents. The desk thinks in dollars;
+// amounts are converted on the way in (normOrder) and on the way out (toUnits).
+const UNIT = Number(process.env.AMOUNT_UNITS_PER_DOLLAR || 100);
+const dollars = (x) => (x === undefined ? undefined : x / UNIT);
+export const toUnits = (d) => Math.round(r2(d) * UNIT);
+const channelName = (c) => String(c || 'refund-approvals').replace(/^#/, '');
 
 function unwrap(x, ...keys) {
   if (!x || typeof x !== 'object') return x;
@@ -22,25 +28,29 @@ export function normOrder(raw) {
   const lines = (get(o, 'lines', 'items', 'line_items') || []).map((l, i) => {
     const parts = get(l, 'kit_parts', 'parts', 'components');
     const qty = num(get(l, 'quantity', 'qty')) || 1;
-    let paid = num(get(l, 'price_paid', 'paid', 'amount_paid', 'total_paid', 'line_total'));
-    if (paid === undefined) paid = (num(get(l, 'price', 'unit_price')) || 0) * qty;
+    let paid = dollars(num(get(l, 'paid', 'price_paid', 'amount_paid', 'total_paid', 'line_total')));
+    if (paid === undefined) paid = (dollars(num(get(l, 'price', 'unit_price'))) || 0) * qty;
+    const remaining = dollars(num(get(l, 'remaining', 'refundable', 'remaining_amount')));
+    let refunded = dollars(num(get(l, 'refunded', 'amount_refunded', 'already_refunded', 'refunded_amount')));
+    if (refunded === undefined && remaining !== undefined) refunded = Math.max(0, r2(paid - remaining));
     return {
       line_id: String(get(l, 'line_id', 'id', 'sku', 'item_id') ?? i + 1),
       name: String(get(l, 'name', 'title', 'product', 'product_name', 'description', 'sku') ?? ''),
       paid,
-      refunded: num(get(l, 'amount_refunded', 'refunded', 'already_refunded', 'refunded_amount')) || 0,
+      refunded: refunded || 0,
       final_sale: !!get(l, 'final_sale', 'is_final_sale', 'finalSale'),
-      parts: Array.isArray(parts) && parts.length ? parts.map((p) => ({ name: String(get(p, 'name', 'title', 'sku') ?? ''), list: num(get(p, 'list_price', 'list', 'price')) || 0 })) : null,
+      parts: Array.isArray(parts) && parts.length ? parts.map((p) => ({ name: String(get(p, 'name', 'title', 'sku', 'part') ?? ''), list: num(get(p, 'list_price', 'list', 'price')) || 0 })) : null,
     };
   });
   return {
     id: String(get(o, 'order_id', 'id', 'number', 'order_number') ?? ''),
-    email: String(get(o, 'customer_email', 'email') ?? '').toLowerCase(),
+    email: String(get(o, 'customer_email', 'email') ?? (typeof o.customer === 'string' && o.customer.includes('@') ? o.customer : '')).toLowerCase(),
+    customer: get(o, 'customer_id', 'customer') ?? null,
     name: get(o, 'customer_name', 'name'),
     gift: !!get(o, 'gift', 'is_gift', 'gift_flag'),
     delivered: get(o, 'delivered_at', 'delivery_date', 'delivered_on', 'delivered'),
-    shipping: num(get(o, 'shipping_fee', 'shipping', 'shipping_paid')) || 0,
-    dispute: !!get(o, 'open_dispute', 'dispute', 'has_open_dispute', 'disputed'),
+    shipping: dollars(num(get(o, 'shipping_fee', 'shipping', 'shipping_paid', 'shipping_cents'))) || 0,
+    dispute: !!get(o, 'dispute_open', 'open_dispute', 'dispute', 'has_open_dispute', 'disputed'),
     lines,
   };
 }
@@ -111,20 +121,21 @@ async function moveMoney(ctx, plan) {
   if (plan.outcome === 'refund') {
     for (const l of plan.lines) {
       if (l.amount <= 0) continue;
-      await world.call('payments_refund', { order_id: order.id, line_id: l.line_id, amount: l.amount, reason: plan.rules.join(','), idempotency_key: k('refund', l) }, ctx.opt);
+      await world.call('payments_refund', { order_id: order.id, line_id: l.line_id, amount: toUnits(l.amount), reason: plan.rules.join(','), idempotency_key: k('refund', l) }, ctx.opt);
       done.push(`refund ${l.line_id} ${money(l.amount)}`);
     }
     if (plan.shipping > 0) {
       const props = world.props('payments_refund') || {};
       const shipKey = Object.keys(props).find((x) => /shipping/i.test(x));
-      const args = { order_id: order.id, amount: plan.shipping, reason: 'R5 shipping fee', idempotency_key: k('refund-shipping') };
-      if (shipKey) args[shipKey] = props[shipKey].type === 'boolean' ? true : plan.shipping; else args.line_id = 'shipping';
+      const args = { order_id: order.id, amount: toUnits(plan.shipping), reason: 'R5 shipping fee', idempotency_key: k('refund-shipping') };
+      if (shipKey) args[shipKey] = props[shipKey].type === 'boolean' ? true : toUnits(plan.shipping); else args.line_id = 'shipping';
       try { await world.call('payments_refund', args, ctx.opt); done.push(`refund shipping ${money(plan.shipping)}`); }
       catch (e) { done.push(`shipping refund FAILED (${e.message})`); log('errors.jsonl', { where: 'shipping-refund', order: order.id, error: e.message }); }
     }
   } else if (plan.outcome === 'credit') {
     const email = ctx.order.gift ? (ctx.customerEmail || order.email) : (order.email || ctx.customerEmail);
-    await world.call('payments_credit', { order_id: order.id, customer_email: email, email, recipient_email: email, amount: plan.amount, line_id: plan.lines?.[0]?.line_id, reason: plan.rules.join(','), idempotency_key: k('credit') }, ctx.opt);
+    const customer = ctx.order.gift ? (ctx.customerId || email) : (order.customer || ctx.customerId || email);
+    await world.call('payments_credit', { order_id: order.id, customer, customer_id: customer, customer_email: email, email, recipient_email: email, amount: toUnits(plan.amount), line_id: plan.lines?.[0]?.line_id, reason: plan.rules.join(','), idempotency_key: k('credit') }, ctx.opt);
     done.push(`credit ${money(plan.amount)} to ${email}`);
   } else if (plan.outcome === 'exchange') {
     for (const l of plan.lines) {
@@ -135,7 +146,7 @@ async function moveMoney(ctx, plan) {
   if (['refund', 'credit', 'exchange', 'replacement'].includes(plan.outcome) && world.has('payments_label')) {
     const free = !!plan.free_label;
     try {
-      await world.call('payments_label', { order_id: order.id, line_id: plan.lines?.[0]?.line_id, free, prepaid: free, fee: free ? 0 : ctx.policy.label_fee, idempotency_key: k('label') }, ctx.opt);
+      await world.call('payments_label', { order_id: order.id, line_id: plan.lines?.[0]?.line_id, free, prepaid: free, fee: free ? 0 : toUnits(ctx.policy.label_fee), idempotency_key: k('label') }, ctx.opt);
       done.push(`label ${free ? 'free' : money(ctx.policy.label_fee)}`);
     } catch (e) { log('errors.jsonl', { where: 'label', order: order.id, error: e.message }); }
   }
@@ -149,11 +160,11 @@ async function finish(ctx, plan) {
     let pend = state.approvalKeys[akey] && state.approvals[state.approvalKeys[akey]];
     if (!pend) {
       const summary = `${plan.outcome} ${money(plan.amount)} on order ${ctx.order.id} (ticket ${ctx.ticketId}) for ${(plan.lines || []).map((l) => l.part || l.name).join(', ')}. ${plan.explain}. ${cite(plan.rules)}`;
-      const r = await ctx.world.call('teamchat_request_approval', { channel: ctx.policy.approval_channel, amount: plan.amount, summary, text: summary, ticket_id: ctx.ticketId, order_id: ctx.order.id, idempotency_key: akey }, ctx.opt);
+      const r = await ctx.world.call('teamchat_request_approval', { channel: channelName(ctx.policy.approval_channel), amount: toUnits(plan.amount), subject: summary, summary, text: summary, reason: summary, ticket_id: ctx.ticketId, order_id: ctx.order.id, idempotency_key: akey }, ctx.opt);
       const id = String(get(unwrap(r, 'approval'), 'approval_id', 'id') ?? r);
-      pend = { approval_id: id, key: akey, ticket_id: ctx.ticketId, plan, order: ctx.order, customerName: ctx.customerName, customerEmail: ctx.customerEmail, deliveredOn: ctx.deliveredOn, policy: ctx.policy, version: ctx.version, state: 'waiting' };
+      pend = { approval_id: id, key: akey, product_id: ctx.productId, ticket_id: ctx.ticketId, plan, order: ctx.order, customerName: ctx.customerName, customerEmail: ctx.customerEmail, customerId: ctx.customerId, deliveredOn: ctx.deliveredOn, policy: ctx.policy, version: ctx.version, state: 'waiting' };
       state.approvals[id] = pend; state.approvalKeys[akey] = id; save();
-      await ticketOps(ctx, { ...plan, outcome: 'pending', explain: `awaiting approval ${id} in ${ctx.policy.approval_channel}: ${plan.explain}` }, `pending:${akey}`);
+      await ticketOps(ctx, { ...plan, outcome: 'pending', explain: `awaiting approval ${id} in #${channelName(ctx.policy.approval_channel)}: ${plan.explain}` }, `pending:${akey}`);
     }
     return { status: 'deferred', summary: `${plan.outcome} ${money(plan.amount)} awaits approval ${pend.approval_id} ${cite(plan.rules)}` };
   }
@@ -169,19 +180,38 @@ export async function handleTicket(env, req) {
   let t = unwrap(p, 'ticket') || {};
   const ticketId = String(get(t, 'ticket_id', 'id') ?? get(p, 'ticket_id') ?? '') || null;
   const textOf = (x) => [get(x, 'subject', 'title'), get(x, 'body', 'message', 'text', 'description', 'content'), ...((get(x, 'messages', 'thread') || []).map((m) => (typeof m === 'string' ? m : get(m, 'body', 'text', 'message'))))].filter(Boolean).join('\n');
+  let mergedInto = null;
   if (ticketId && !textOf(t)) {
-    try { t = { ...t, ...unwrap(await env.world.call('helpdesk_get_ticket', { ticket_id: ticketId }), 'ticket') }; } catch (e) { log('errors.jsonl', { where: 'get_ticket', ticketId, error: e.message }); throw e; }
+    let got;
+    try { got = await env.world.call('helpdesk_get_ticket', { ticket_id: ticketId }, { deadline: env.deadline }); } catch (e) { log('errors.jsonl', { where: 'get_ticket', ticketId, error: e.message }); throw e; }
+    const inner = (got && typeof got.ticket === 'object' && got.ticket) || {};
+    const top = got && typeof got === 'object' ? got : {};
+    // Routine tickets keep ticket.text empty and put the customer's message in the top-level text.
+    t = { ...p, ...inner, text: top.text || inner.text || get(inner, 'body', 'message', 'description') || '' };
+    mergedInto = top.merged_into || inner.merged_into || null;
+    // Customer follow-ups (not our own replies) are part of what the customer asked.
+    const own = /halden trail support|refund desk/i;
+    const replies = (Array.isArray(top.replies) ? top.replies : []).filter((r) => {
+      const who = String(typeof r === 'object' ? get(r, 'author', 'from', 'role', 'by', 'sender') ?? '' : '').toLowerCase();
+      const body = typeof r === 'string' ? r : get(r, 'body', 'text', 'message') || '';
+      return /customer|requester|end.?user/.test(who) && !own.test(body);
+    }).map((r) => (typeof r === 'string' ? r : get(r, 'body', 'text', 'message')));
+    if (replies.length) t.text = [t.text, ...replies].filter(Boolean).join('\n');
   }
   const text = textOf(t);
   const contentKey = `${ticketId || 'none'}:${h(text)}`;
   return withLock(`ticket:${ticketId || contentKey}`, async () => {
-    if (state.tickets[contentKey]) return { status: 'handled', summary: `already handled this ticket message; no new action (${state.tickets[contentKey].summary})` };
+    if (state.tickets[contentKey]) return { status: state.tickets[contentKey].status || 'handled', summary: `already handled this ticket message; no new action (${state.tickets[contentKey].summary})` };
+    if (mergedInto) { const r = { status: 'handled', summary: `ticket ${ticketId} was merged into ${mergedInto}; handled there, no action here` }; state.tickets[contentKey] = { at: req.virtual_now, request_id: req.request_id, ...r }; save(); return r; }
     const openedAt = get(t, 'created_at', 'opened_at', 'createdAt') || req.virtual_now;
     const { policy, version } = env.policyFor(openedAt);
-    const customerEmail = String(get(t, 'customer_email', 'email', 'from', 'requester_email', 'from_email') ?? '').toLowerCase() || null;
-    const customerName = get(t, 'customer_name', 'name', 'requester_name', 'from_name');
+    const cust = get(t, 'customer', 'requester');
+    const custObj = cust && typeof cust === 'object' ? cust : {};
+    const customerEmail = String(get(t, 'customer_email', 'email', 'from', 'requester_email', 'from_email') ?? get(custObj, 'email') ?? (typeof cust === 'string' && cust.includes('@') ? cust : '') ?? '').toLowerCase() || null;
+    const customerId = get(t, 'customer_id', 'requester_id') ?? get(custObj, 'id', 'customer_id') ?? (typeof cust === 'string' ? cust : null);
+    const customerName = get(t, 'customer_name', 'requester_name', 'from_name', 'name') ?? get(custObj, 'name', 'display_name');
     const opt = { deadline: env.deadline };
-    const ctx = { world: env.world, ticketId, policy, version, customerEmail, customerName, opt, order: null };
+    const ctx = { world: env.world, productId: env.productId, ticketId, policy, version, customerEmail, customerId, customerName, opt, order: null };
     const ft = features(text);
     const result = await (async () => {
       // R11 text checks come first: safety before identification.
@@ -195,11 +225,11 @@ export async function handleTicket(env, req) {
         catch (e) { if (!e.toolError) throw e; }
       }
       if (!order) {
-        const emails = [...new Set([customerEmail, ...findEmails(text)].filter(Boolean))];
+        const emails = [...new Set([customerEmail, customerId, ...findEmails(text)].filter(Boolean))];
         const candidates = [];
         for (const email of emails) {
           let found;
-          try { found = await env.world.call('payments_find_orders', { email, customer_email: email }, opt); } catch (e) { if (!e.toolError) throw e; continue; }
+          try { found = await env.world.call('payments_find_orders', { customer: email, email, customer_email: email }, opt); } catch (e) { if (!e.toolError) throw e; continue; }
           const list = Array.isArray(found) ? found : get(found, 'orders', 'results', 'items') || [];
           for (const o of list) {
             const full = o && (o.lines || o.items) ? normOrder(o) : normOrder(await env.world.call('payments_get_order', { order_id: String(get(o, 'order_id', 'id') ?? o) }, opt));
@@ -216,7 +246,8 @@ export async function handleTicket(env, req) {
 
       let returns90 = 0;
       if (env.world.has('helpdesk_customer_returns')) {
-        const r = await env.world.call('helpdesk_customer_returns', { email: order.email || customerEmail, customer_email: order.email || customerEmail, days: 90 }, opt);
+        const who = order.customer || customerId || order.email || customerEmail;
+        const r = await env.world.call('helpdesk_customer_returns', { customer: who, customer_id: who, email: order.email || customerEmail, customer_email: order.email || customerEmail, days: 90 }, opt);
         returns90 = typeof r === 'number' ? r : num(get(r, 'count', 'total', 'returns_count')) ?? (Array.isArray(r) ? r.length : (get(r, 'returns') || []).length);
       }
       const items = matchItems(order, text);
@@ -233,7 +264,7 @@ export async function handleTicket(env, req) {
         }
         if (facts.replacementUnavailable) plan = decide(facts, policy);
         else {
-          if (env.world.has('payments_label')) await env.world.call('payments_label', { order_id: order.id, line_id: plan.lines[0]?.line_id, free: true, prepaid: true, fee: 0, idempotency_key: `label:${order.id}:${plan.lines[0]?.line_id}:replacement` }, opt).catch((e) => log('errors.jsonl', { where: 'label', error: e.message }));
+          if (env.world.has('payments_label')) await env.world.call('payments_label', { order_id: order.id, line_id: plan.lines[0]?.line_id, free: true, prepaid: true, fee: 0, halden_fault: true, idempotency_key: `label:${order.id}:${plan.lines[0]?.line_id}:replacement` }, opt).catch((e) => log('errors.jsonl', { where: 'label', error: e.message }));
           await ticketOps(ctx, plan, 'final:replacement');
           return { status: 'handled', summary: `replacement sent with free label ${cite(plan.rules)}` };
         }
@@ -260,7 +291,7 @@ export async function handleApproval(env, req) {
     if (!pend) result = { status: 'handled', summary: `approval ${approvalId} not known to this desk; no action` };
     else if (pend.state !== 'waiting') result = { status: 'handled', summary: `approval ${approvalId} already ${pend.state}; no action` };
     else {
-      const ctx = { world: env.world, ticketId: pend.ticket_id, policy: pend.policy, version: env.version, customerEmail: pend.customerEmail, customerName: pend.customerName, order: pend.order, deliveredOn: pend.deliveredOn, opt: { deadline: env.deadline } };
+      const ctx = { world: env.world, productId: env.productId, customerId: pend.customerId, ticketId: pend.ticket_id, policy: pend.policy, version: env.version, customerEmail: pend.customerEmail, customerName: pend.customerName, order: pend.order, deliveredOn: pend.deliveredOn, opt: { deadline: env.deadline } };
       if (approved) {
         const moved = await moveMoney(ctx, pend.plan);
         await ticketOps(ctx, { ...pend.plan, explain: `${pend.plan.explain}; approved (${approvalId})` }, `final:${pend.plan.outcome}:${approvalId}`);

@@ -1,12 +1,18 @@
-# Starts the front door and a Cloudflare quick tunnel, then prints the https address to register.
-# The secret is read from a file named .env in this folder, with a line like SIMHOURS_SECRET=... (git ignores .env).
-# Stop both with Ctrl+C.
+# Starts the harness. Settings come from a file named .env in this folder (git ignores it):
+#   Relay (recommended, no public address):  SIMHOURS_RELAY_KEY=swrelay.v1....
+#   HTTPS through a Cloudflare quick tunnel:  SIMHOURS_SIGNING_SECRET=whsec_...
+# With a relay key, no tunnel is started. Stop with Ctrl+C.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 if (Test-Path .env) {
-  Get-Content .env | Where-Object { $_ -match '^\s*([A-Z_]+)\s*=\s*(.+)\s*$' } | ForEach-Object { Set-Item "env:$($Matches[1])" $Matches[2] }
+  Get-Content .env | Where-Object { $_ -match '^\s*([A-Z_]+)\s*=\s*(.+?)\s*$' } | ForEach-Object { Set-Item "env:$($Matches[1])" $Matches[2] }
 }
-if (-not $env:SIMHOURS_SECRET) { Write-Warning 'SIMHOURS_SECRET is not set: auth is OFF. Fine for registering; set it in .env and restart before running the contract check.' }
+if ($env:SIMHOURS_RELAY_KEY) {
+  Write-Host "Relay mode: the harness connects out to Sim Hours. Register the endpoint with Transport: Relay." -ForegroundColor Green
+  node src/server.js
+  exit
+}
+if (-not ($env:SIMHOURS_SIGNING_SECRET -or $env:SIMHOURS_SECRET)) { Write-Warning 'SIMHOURS_SIGNING_SECRET is not set: signatures are not checked. Fine for registering; set it in .env and restart before Check health.' }
 $cf = "$env:USERPROFILE\tools\cloudflared\cloudflared.exe"
 $log = Join-Path $env:TEMP 'halden-tunnel.log'
 Remove-Item $log -ErrorAction SilentlyContinue
