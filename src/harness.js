@@ -11,7 +11,7 @@ import { state, save, log, DATA } from './store.js';
 import { runChecks } from '../checks/holdout.js';
 
 export const HARNESS = { name: 'halden-delivery-harness', version: '0.1.0' };
-const REPO_URL = process.env.REPO_URL || 'https://github.com/example/halden-delivery-harness';
+const REPO_URL = process.env.REPO_URL || 'https://github.com/Mahalet-Yo/halden-trail-delivery-harness';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function sh(args) {
