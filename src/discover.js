@@ -8,6 +8,9 @@
 import { chat, available } from './llm.js';
 import { log } from './store.js';
 
+// A tool changes something if any word of its name is a write verb (bookings_get reads; book_room writes).
+const WRITE_VERBS = new Set('create update set post send reply refund credit pay charge cancel delete issue approve request book assign close mark report reset exchange replace label note ask submit add remove put patch write grant revoke transfer schedule notify'.split(' '));
+export const isWriteTool = (name) => String(name).replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z0-9]+/).some((w) => WRITE_VERBS.has(w));
 const MAX_Q = Number(process.env.MAX_QUESTIONS || 55); // the world allows 60 per order
 const pool = async (items, n, fn) => { const out = []; let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k], k); } })); return out; };
 const short = (v, n = 4000) => { const s = typeof v === 'string' ? v : JSON.stringify(v); return s.length > n ? s.slice(0, n) + ' …' : s; };
@@ -90,9 +93,8 @@ export async function discoverGeneric(order, fw, { productId, conversationLog })
   let probes = [];
   try {
     const plan = await chat('analyst', { system: 'You plan read-only calls on a practice copy of a client\'s systems, to learn the shape of the data an app will handle. Choose at most 6 calls to tools that only read (list, get, find, search, view). Never choose a tool that changes anything. Reply with JSON only: {"calls":[{"tool":"name","args":{}}]}.', user: JSON.stringify({ request: base.request, tools, documents: base.documents.map((d) => short(d.body, 1500)) }), json: true, maxTokens: 800, ctx: { stage: 'analyse', product: productId, step: 'probe plan' } });
-    const writeLike = /(create|update|set|post|send|reply|refund|credit|pay|charge|cancel|delete|issue|approve|request|book|assign|close|mark|report|reset|exchange|replace|label|note|ask_person)/i;
     for (const c of (plan?.calls || []).slice(0, 6)) {
-      if (!fw.tools?.[c.tool] || writeLike.test(c.tool)) continue;
+      if (!fw.tools?.[c.tool] || isWriteTool(c.tool)) continue;
       const out = await fw.call(c.tool, c.args || {}).catch((e) => ({ error: e.message }));
       probes.push({ tool: c.tool, args: c.args || {}, out: short(out, 2500) });
     }
@@ -100,8 +102,7 @@ export async function discoverGeneric(order, fw, { productId, conversationLog })
   // Fallback when the plan found little (a model rarely knows real ids up front): call the
   // read tools that need no arguments, then follow the ids they return into get-tools.
   if (probes.length < 3) {
-    const writeLike = /(create|update|set|post|send|reply|refund|credit|pay|charge|cancel|delete|issue|approve|request|book|assign|close|mark|report|reset|exchange|replace|label|note|ask_person)/i;
-    const readable = Object.values(fw.tools || {}).filter((t) => !writeLike.test(t.name) && !/^(view|ask_person)$/.test(t.name) && !probes.some((p) => p.tool === t.name) && !docs.some((d) => d.tool === t.name));
+    const readable = Object.values(fw.tools || {}).filter((t) => !isWriteTool(t.name) && !/^(view|ask_person)$/.test(t.name) && !probes.some((p) => p.tool === t.name) && !docs.some((d) => d.tool === t.name));
     const ids = {};
     const harvest = (v) => { if (Array.isArray(v)) v.slice(0, 5).forEach(harvest); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (/_?id$/i.test(k) && (typeof x === 'string' || typeof x === 'number')) (ids[k] ||= x); else harvest(x); } };
     for (const t of readable.filter((t) => !(t.inputSchema?.required || []).length).slice(0, 4)) {
