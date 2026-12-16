@@ -41,7 +41,7 @@ export function save() {
 process.on('exit', () => { if (timer) writeNow(); });
 
 export function log(file, obj) {
-  try { fs.appendFileSync(path.join(DATA, file), JSON.stringify({ at: new Date().toISOString(), ...obj }) + '\n'); } catch { /* logging never breaks a delivery */ }
+  try { const f = path.join(DATA, file); if (file.includes('/')) fs.mkdirSync(path.dirname(f), { recursive: true }); fs.appendFileSync(f,JSON.stringify({ at: new Date().toISOString(), ...obj }) + '\n'); } catch { /* logging never breaks a delivery */ }
 }
 
 // Per-key mutex: two deliveries about the same ticket or approval never run at once.

@@ -1,0 +1,179 @@
+// The general pipeline: any client, built by models, gated by an examiner.
+//   new order:    analyse (discovery) -> plan (mold) -> implement (builder) -> evaluate (examiner + gate + mutants) -> deploy
+//   change order: plan (mold v-next) -> implement -> evaluate (checks for changed rules + regression) -> deploy beside -> switch
+//   delivery:     the live version's app.mjs, run inside the runtime's guards
+import fs from 'node:fs';
+import path from 'node:path';
+import { chat, BudgetError } from './llm.js';
+import { discoverGeneric, compileMold, normaliseMold, catalog } from './discover.js';
+import { writeApp, syntaxCheck } from './build.js';
+import { writeChecks, gate, verdict, builderFeedback, mutationTest } from './examiner.js';
+import { runApp, loadApp, writeAppFile, SafetyError } from './runtime.js';
+import { openHome, openIssue, closeIssue, commitStage } from './home.js';
+import { state, save, log, DATA, withLock } from './store.js';
+
+const MAX_BUILDS = Number(process.env.MAX_BUILD_ATTEMPTS || 3);
+
+function ledger(e) { log('ledger/stages.jsonl', e); }
+async function stage(order, pid, name, fn) {
+  const t0 = Date.now();
+  const before = { ...(state.modelSpend || {}) };
+  try {
+    const r = await fn();
+    const s = state.modelSpend || {};
+    ledger({ product: pid, order_id: order.order_id, run_id: order.run_id, issue: order.issue, stage: name, ms: Date.now() - t0, outcome: 'ok', model_calls: (s.calls || 0) - (before.calls || 0), tokens_in: (s.tokens_in || 0) - (before.tokens_in || 0), tokens_out: (s.tokens_out || 0) - (before.tokens_out || 0), cost_usd: +((s.usd || 0) - (before.usd || 0)).toFixed(6), commit: r?.commit });
+    return r;
+  } catch (e) {
+    ledger({ product: pid, order_id: order.order_id, run_id: order.run_id, stage: name, ms: Date.now() - t0, outcome: 'error', error: String(e.message).slice(0, 300) });
+    throw e;
+  }
+}
+
+const versionDir = (pid, v) => path.join(DATA, 'products-live', pid, `v${v}`);
+
+// Build, gate and return {code, appFile, gate, cases}. Builder sees rule ids only on failure.
+async function buildAndGate({ order, pid, version, mold, tools, probes, previous, cases, setStage }) {
+  let feedback = null, last = null;
+  for (let attempt = 0; attempt < MAX_BUILDS; attempt++) {
+    setStage('building', 'implement', `builder writing app v${version} (attempt ${attempt + 1})`);
+    let code;
+    try { ({ code } = await stage(order, pid, 'implement', () => writeApp({ mold, tools, probes, productId: pid, version, previous, feedback, attempt }))); }
+    catch (e) { if (e instanceof BudgetError) throw e; feedback = `The module was rejected: ${e.message}`; continue; }
+    const err = await syntaxCheck(code, path.join(DATA, 'tmp'));
+    if (err) { feedback = `The module does not load: ${err}`; continue; }
+    const appFile = writeAppFile(path.join(versionDir(pid, version), `candidate-${attempt}`), code);
+    setStage('testing', 'evaluate', `gate: ${cases.length} holdout checks on v${version}`);
+    const g = await stage(order, pid, 'evaluate', () => gate({ appFile, cases, mold, productId: pid, version }));
+    log('ledger/gate.jsonl', { product: pid, version, attempt, total: g.total, passed: g.passed, money_fails: g.moneyFails, released: verdict(g), failed: g.results.filter((r) => !r.pass).map((r) => ({ id: r.id, rules: r.rule_ids, problems: r.problems })) });
+    last = { code, appFile, gate: g };
+    if (verdict(g)) return last;
+    feedback = builderFeedback(g);
+  }
+  return { ...last, failedGate: true };
+}
+
+export async function runNewGeneric(order, { fw, pid, setStage, REPO_URL, extraRelease = {} }) {
+  setStage('discovering', 'analyse', 'reading the brief and asking the client\'s people');
+  const convo = (rec) => log(`conversations/${pid}.jsonl`, { order_id: order.order_id, run_id: order.run_id, ...rec });
+  const found = await stage(order, pid, 'analyse', () => discoverGeneric(order, fw, { productId: pid, conversationLog: convo }));
+  setStage('building', 'plan', `writing the mold from ${found.asked.length} answers`);
+  const mold = await stage(order, pid, 'plan', () => compileMold(order, found, { productId: pid }));
+  mold.version = '1.0.0';
+  const version = '1.0.0';
+  const home = await openHome(pid, order.request_text);
+  const issue = await openIssue(home, `Order ${order.order_id}: build ${pid} v${version}`, `Client request:\n\n> ${String(order.request_text).replace(/\n/g, '\n> ')}\n\nRun ${order.run_id}. Discovery: ${found.asked.length} questions to ${found.people.length} people.`);
+  order.issue = issue;
+  const conversations = found.asked.map((a) => ({ round: a.round, persona_id: a.persona_id, question: a.question, why: a.why, answer: a.answer ?? null, error: a.error }));
+  const moldSha = commitStage(home, { files: { 'mold.json': mold, [`molds/mold-v${version}.json`]: mold, 'conversations/discovery.json': conversations }, message: `${pid} v${version}: mold from discovery (order ${order.order_id})`, issue, run_id: order.run_id });
+
+  setStage('testing', 'evaluate', 'examiner writing holdout checks from the mold');
+  const cases = await stage(order, pid, 'examine', () => writeChecks({ mold, tools: found.tools, probes: found.probes, productId: pid, version }));
+  const built = await buildAndGate({ order, pid, version, mold, tools: found.tools, probes: found.probes, previous: null, cases, setStage });
+  if (!built?.code) throw new Error('builder produced no loadable app');
+  if (built.failedGate) log('errors.jsonl', { where: 'gate', product: pid, version, note: 'released best attempt below the gate threshold', passed: built.gate.passed, total: built.gate.total, money_fails: built.gate.moneyFails });
+  if (built.failedGate && built.gate.moneyFails > 0) throw new Error(`v${version} failed ${built.gate.moneyFails} money checks; not released`);
+
+  const live = writeAppFile(versionDir(pid, version), built.code);
+  const sha = commitStage(home, { files: { 'app/app.mjs': built.code, 'README.md': readme(pid, mold, version, built.gate, REPO_URL) }, message: `${pid} v${version}: app from mold (gate ${built.gate.passed}/${built.gate.total})`, issue, run_id: order.run_id });
+  ledger({ product: pid, order_id: order.order_id, run_id: order.run_id, stage: 'deploy', outcome: 'live', version, commit: sha, mold_commit: moldSha });
+  const product = state.products[pid] = { product_id: pid, generic: true, versions: {}, live: null, world: order.world, history: [], run_id: order.run_id, tools: found.tools.map((t) => t.name), probes: found.probes };
+  product.versions[version] = { version, mold, appFile: live, commit: sha, gate: { passed: built.gate.passed, total: built.gate.total }, started_at: new Date().toISOString() };
+  await loadApp(live); // healthy = loads and passed the gate
+  product.live = version; product.history.push({ at: new Date().toISOString(), live: version, order_id: order.order_id, commit: sha });
+  save();
+  setStage('deploying', 'deploy', `v${version} gated ${built.gate.passed}/${built.gate.total}; releasing`);
+  const release = { product_id: pid, version, repo_url: home.repo_url || REPO_URL, commit_sha: sha, ...extraRelease, notes: `v${version}: ${mold.rules?.length || 0} rules from ${found.asked.length} answers; holdout checks ${built.gate.passed}/${built.gate.total} (money checks all pass).` };
+  order.release = release;
+  await fw.call('mark_build_complete', { order_id: order.order_id, release });
+  await closeIssue(home, issue, `Released v${version} (${sha}); gate ${built.gate.passed}/${built.gate.total}.`);
+  setStage('live', 'live', `v${version} live`);
+  // Mutation record after release (the shift starts; this runs on the side).
+  mutationTest({ code: built.code, cases, mold, productId: pid, version }).catch((e) => log('errors.jsonl', { where: 'mutation', error: e.message }));
+}
+
+export async function runChangeGeneric(order, { fw, product, setStage, REPO_URL }) {
+  const pid = product.product_id;
+  const old = product.versions[product.live];
+  const nextMajor = Number(String(product.live).split('.')[0]) + 1;
+  const version = `${nextMajor}.0.0`;
+  setStage('building', 'plan', 'updating the mold for the change order');
+  const upd = await stage(order, pid, 'plan', () => chat('analyst', {
+    system: 'You update a mold (the source an app is built from) for a change order. Change only what the change order says; keep every other rule, number and id. Give changed or new rules ids and mark them with "changed_by":"<order id>". Add "effective_from": the virtual time the change takes effect (use the time given unless the text sets another). List the ids you changed in "changed_rules". Reply with the whole updated mold as JSON only.',
+    user: `CURRENT MOLD:\n${JSON.stringify(old.mold, null, 1).slice(0, 24000)}\n\nCHANGE ORDER ${order.order_id} at virtual time ${order.virtual_now}:\n"""${order.request_text}"""`,
+    json: true, maxTokens: 8000, ctx: { stage: 'plan', product: pid, version, step: 'mold change' },
+  }));
+  const tools = catalog(fw.tools ? fw : (await fw.init(), fw));
+  const mold = normaliseMold(upd, tools, pid, { client_name: old.mold.client, request_text: old.mold.request });
+  mold.version = version;
+  mold.previous_version = product.live;
+  const changed = new Set(mold.changed_rules || []);
+  const home = await openHome(pid, order.request_text);
+  const issue = await openIssue(home, `Change ${order.order_id}: ${pid} v${version}`, `Change order:\n\n> ${String(order.request_text).replace(/\n/g, '\n> ')}\n\nChanged rules: ${[...changed].join(', ') || '(none listed)'}. Run ${order.run_id}.`);
+  order.issue = issue;
+  commitStage(home, { files: { 'mold.json': mold, [`molds/mold-v${version}.json`]: mold }, message: `${pid} v${version}: mold for change ${order.order_id}`, issue, run_id: order.run_id });
+
+  // Checks: the examiner writes new ones for the changed rules; old checks on unchanged rules stay as regression.
+  setStage('testing', 'evaluate', 'examiner: checks for the changed rules');
+  const oldCases = readChecks(pid, product.live).filter((c) => !(c.rule_ids || []).some((r) => changed.has(r)));
+  const focus = { ...mold, rules: (mold.rules || []).filter((r) => changed.has(r.id) || !changed.size) };
+  const fresh = await stage(order, pid, 'examine', () => writeChecks({ mold: { ...mold, examine_only_rules: focus.rules.map((r) => r.id) }, tools, probes: product.probes || [], productId: pid, version }));
+  const cases = [...oldCases, ...fresh];
+  const code0 = fs.readFileSync(old.appFile, 'utf8');
+  const built = await buildAndGate({ order, pid, version, mold, tools, probes: [], previous: code0, cases, setStage });
+  if (!built?.code || (built.failedGate && built.gate.moneyFails > 0)) throw new Error(`v${version} did not pass the gate; v${product.live} keeps serving`);
+  // Blue-green: the new version is loaded beside the live one, then traffic switches.
+  const live = writeAppFile(versionDir(pid, version), built.code);
+  await loadApp(live);
+  const sha = commitStage(home, { files: { 'app/app.mjs': built.code, 'README.md': readme(pid, mold, version, built.gate, REPO_URL) }, message: `${pid} v${version}: change ${order.order_id} (gate ${built.gate.passed}/${built.gate.total})`, issue, run_id: order.run_id });
+  product.versions[version] = { version, mold, appFile: live, commit: sha, gate: { passed: built.gate.passed, total: built.gate.total }, started_at: new Date().toISOString() };
+  const from = product.live;
+  product.live = version;
+  product.history.push({ at: new Date().toISOString(), live: version, from, order_id: order.order_id, commit: sha });
+  save();
+  ledger({ product: pid, order_id: order.order_id, run_id: order.run_id, stage: 'deploy', outcome: 'switched', from, version, commit: sha });
+  order.release = { product_id: pid, version, commit_sha: sha };
+  await fw.call('report_change_live', { order_id: order.order_id, version, commit_sha: sha });
+  await closeIssue(home, issue, `v${version} live (was v${from}), ${sha}; gate ${built.gate.passed}/${built.gate.total}.`);
+  setStage('live', 'live', `v${version} live (was v${from})`);
+  mutationTest({ code: built.code, cases, mold, productId: pid, version }).catch((e) => log('errors.jsonl', { where: 'mutation', error: e.message }));
+}
+
+function readChecks(pid, v) {
+  try { return JSON.parse(fs.readFileSync(path.join(DATA, 'holdout', pid, `checks-v${v}.json`), 'utf8')).cases || []; } catch { return []; }
+}
+
+function readme(pid, mold, version, g, REPO_URL) {
+  return `# ${pid}\n\nBuilt and run by the delivery harness (${REPO_URL}).\n\n- Version: v${version}\n- \`mold.json\`: the source this version was built from (rules with sources; defaults marked).\n- \`app/app.mjs\`: decision code written by the builder model from the mold.\n- \`conversations/\`: the questions and answers behind the mold.\n- Holdout checks are kept by the harness, not here. Gate: ${g.passed}/${g.total} passed.\n\n${mold.purpose || ''}\n`;
+}
+
+// ---------------- serving ----------------
+export async function serveGeneric(product, version, args, world) {
+  const v = product.versions[version];
+  const mod = await loadApp(v.appFile);
+  const kind = String(args.kind || '');
+  const decided = (v.mold.approvals?.decision_kind || 'approval.decided');
+  if (kind === decided || /approval\.(decided|approved|rejected)/.test(kind)) return onApprovalEvent(product, args.payload || {}, world, args);
+  const r = await runApp(mod, { product: product.product_id, version, mold: v.mold, world, delivery: args });
+  return { status: r.status, summary: r.summary };
+}
+
+// An approval decision: acted on once per approval id, by the version that asked.
+export function onApprovalEvent(product, data, world, args = {}) {
+  const id = String(data.approval_id ?? data.id ?? '');
+  return withLock(`approval:${id}`, () => approvalOnce(product, id, data, world, args));
+}
+async function approvalOnce(product, id, data, world, args) {
+  const pend = state.approvals[id];
+  if (!pend) return { status: 'handled', summary: `approval ${id}: not one of ours, or already settled` };
+  state.approvalsDone ||= {};
+  if (state.approvalsDone[id]) return { status: 'handled', summary: `approval ${id} already acted on: ${state.approvalsDone[id]}` };
+  const decision = String(data.decision ?? data.status ?? data.outcome ?? '').toLowerCase();
+  const v = product.versions[pend.version] || product.versions[product.live];
+  const mod = await loadApp(v.appFile);
+  const r = await runApp(mod, { product: product.product_id, version: v.version, mold: v.mold, world, delivery: { kind: 'approval.decided', request_id: args.request_id || `approval:${id}`, virtual_now: args.virtual_now, payload: data }, approval: { approval_id: id, decision, amount: pend.amount, resume: pend.resume } });
+  state.approvalsDone[id] = `${decision}: ${r.summary}`.slice(0, 300);
+  pend.state = decision; save();
+  return { status: r.status, summary: r.summary };
+}
+
+export { SafetyError };

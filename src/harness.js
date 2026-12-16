@@ -9,8 +9,10 @@ import { handleDelivery, handleApproval } from './desk.js';
 import { state, save, log, DATA, startRun } from './store.js';
 import { runChecks } from '../checks/holdout.js';
 import { openHome, openIssue, closeIssue, commitStage } from './home.js';
+import { available as modelAvailable, useGateway, modelFor, source as modelSource } from './llm.js';
+import { runNewGeneric, runChangeGeneric, serveGeneric, onApprovalEvent, SafetyError } from './generic.js';
 
-export const HARNESS = { name: 'halden-delivery-harness', version: '0.1.0' };
+export const HARNESS = { name: 'verified-delivery-harness', version: '0.2.0' };
 const REPO_URL = process.env.REPO_URL || 'https://github.com/Mahalet-Yo/halden-trail-delivery-harness';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RELAY = !!process.env.SIMHOURS_RELAY_KEY;
@@ -170,7 +172,9 @@ export async function submitOrder(args) {
   if (realWorld(args.world) && startRun(args.run_id)) log('orders.jsonl', { order_id: id, note: `new run ${args.run_id}: earlier run's state archived to data/runs` });
   if (state.orders[id]) return { accepted: true, product_id: state.orders[id].product_id, message: `order ${id} already received (state ${state.orders[id].state})` };
   const kind = args.kind || 'new_product';
-  const product_id = kind === 'change' ? args.product_id : `${slug(args.client_name)}-refund-desk`;
+  if (args.model_gateway) useGateway(args.model_gateway);
+  const generic = realWorld(args.world) && modelAvailable() && process.env.FORCE_LEGACY !== '1';
+  const product_id = kind === 'change' ? args.product_id : `${slug(args.client_name)}-${generic ? 'app' : 'refund-desk'}`;
   const order = { order_id: id, run_id: args.run_id, kind, product_id, client_name: args.client_name, request_text: args.request_text, world: args.world, virtual_now: args.virtual_now, model_gateway: args.model_gateway ? { present: true } : null, state: 'queued', received_at: new Date().toISOString() };
   state.orders[id] = order; save();
   log('orders.jsonl', { order_id: id, kind, product_id, request: args.request_text, virtual_now: args.virtual_now });
@@ -200,6 +204,12 @@ function webhookFields() {
 async function runNew(order) {
   const pid = order.product_id;
   if (!realWorld(order.world)) return syntheticBuild(order, 'new');
+  if (modelAvailable() && process.env.FORCE_LEGACY !== '1') {
+    const fw = client(order, 'factory');
+    await fw.init();
+    if (fw.has('practice_reset')) await fw.call('practice_reset', {}).catch(() => {});
+    return runNewGeneric(order, { fw, pid, setStage: (st, sg, note) => setStage(order, st, sg, note), REPO_URL, extraRelease: webhookFields() });
+  }
   setStage(order, 'discovering', 'analyse', 'asking the client people');
   const mold = await timed(order, pid, 'analyse', () => discover(order, pid));
   setStage(order, 'building', 'plan', 'writing mold v1');
@@ -255,6 +265,7 @@ async function runChange(order) {
   if (!product) throw new Error(`unknown product ${order.product_id}`);
   const pid = product.product_id;
   if (order.world?.app_token) product.world = order.world;
+  if (product.generic) return runChangeGeneric(order, { fw: client(order, 'factory'), product, setStage: (st, sg, note) => setStage(order, st, sg, note), REPO_URL });
   setStage(order, 'building', 'plan', 'parsing change into mold v-next');
   const change = parseChange(order.request_text, order.virtual_now);
   const old = product.versions[product.live];
@@ -320,9 +331,10 @@ async function runDelivery(args) {
   const env = makeEnv(product, version, t0);
   const work = (async () => {
     for (let attempt = 0; ; attempt++) {
-      try { return await handleDelivery(env, args); }
+      try { return product.generic ? await serveGeneric(product, version, args, env.world) : await handleDelivery(env, args); }
       catch (e) {
         log('errors.jsonl', { where: 'delivery', request_id: rid, attempt, error: e.stack });
+        if (e instanceof SafetyError || (e.toolError && product.generic)) return { status: 'deferred', summary: `stopped safely: ${String(e.message).slice(0, 300)}` };
         if (attempt >= 4) throw e;
         await new Promise((r) => setTimeout(r, Math.min(2000 * 2 ** attempt, 15000)));
         env.deadline = Date.now() + DEADLINE_MS;
@@ -362,6 +374,7 @@ export async function handleWorldEvent(ev, webhookId) {
     const pend = state.approvals[String(data.approval_id)];
     const product = (pend && state.products[pend.product_id]) || Object.values(state.products).find((x) => x.live && !x.synthetic);
     if (!product) return { received: true, note: 'no product for this approval' };
+    if (product.generic) { const r = await onApprovalEvent(product, data, makeEnv(product).world, { request_id: `hook:${webhookId || data.approval_id}`, virtual_now: ev.timestamp }); return { received: true, status: r.status, summary: r.summary }; }
     const r = await handleApproval(makeEnv(product), { payload: data, request_id: `hook:${webhookId || data.approval_id}`, virtual_now: ev.timestamp });
     return { received: true, status: r.status, summary: r.summary };
   }
@@ -376,6 +389,13 @@ setInterval(async () => {
     if (pend.state !== 'waiting') continue;
     const product = state.products[pend.product_id] || Object.values(state.products).find((x) => x.live && !x.synthetic);
     if (!product || !realWorld(product.world)) continue;
+    if (product.generic) {
+      const st = product.versions[pend.version]?.mold?.approvals?.status_tool;
+      const w = makeEnv(product).world;
+      if (!st || (w.tools && !w.has(st))) continue;
+      try { const r = await w.call(st, { approval_id: pend.approval_id }, { retries: 1 }); const a = r?.approval || r || {}; const d = String(a.decision || a.status || '').toLowerCase(); if (/approv|reject|denied|declin/.test(d)) await onApprovalEvent(product, { approval_id: pend.approval_id, decision: d }, w, { request_id: `poll:${pend.approval_id}` }); } catch (e) { log('errors.jsonl', { where: 'approval poll', error: e.message }); }
+      continue;
+    }
     const env = makeEnv(product);
     if (!env.world.has('teamchat_get_approval') && env.world.tools) continue;
     try {
@@ -400,7 +420,7 @@ export async function recoverFailed() {
     const product = state.products[d.product_id] || Object.values(state.products).find((x) => x.live && !x.synthetic);
     if (!product || !realWorld(product.world)) continue;
     try {
-      const r = await handleDelivery(makeEnv(product), { request_id: d.request_id, kind: d.kind, virtual_now: d.virtual_now, payload: d.payload });
+      const r = product.generic ? await serveGeneric(product, product.live, { request_id: d.request_id, kind: d.kind, virtual_now: d.virtual_now, payload: d.payload }, makeEnv(product).world) : await handleDelivery(makeEnv(product), { request_id: d.request_id, kind: d.kind, virtual_now: d.virtual_now, payload: d.payload });
       state.recovered[d.request_id] = r; save();
       log('deliveries.jsonl', { request_id: d.request_id, recovered: true, ...r });
     } catch (e) { log('errors.jsonl', { where: 'recover', request_id: d.request_id, error: e.message }); }
@@ -408,7 +428,9 @@ export async function recoverFailed() {
 }
 
 export function describe() {
-  return { contract_version: '1', name: HARNESS.name, version: HARNESS.version, repo_url: REPO_URL, harnesses: ['in-process config builder (deterministic refund desk)'], models: ['none: decisions are code; no model in the decision path'] };
+  const src = modelSource();
+  const models = src ? ['analyst', 'builder', 'examiner', 'reader'].map((r) => `${r}: ${modelFor(r) || 'unset'} (${src.from})`) : ['none configured: refund-desk template only'];
+  return { contract_version: '1', name: HARNESS.name, version: HARNESS.version, repo_url: REPO_URL, harnesses: ['in-house model loop: analyst -> mold, builder -> app.mjs, examiner -> holdout checks + gate', 'in-process config builder (refund-desk template, used when no model is configured)'], models };
 }
 
 export { DATA };

@@ -1,0 +1,147 @@
+// The examiner and the gate.
+// - The examiner is a different model from the builder. It writes checks from the mold's
+//   rules only (never from code) and they are stored under data/holdout/, which no
+//   builder prompt includes (ledger/prompts/ shows every builder prompt).
+// - The gate runs every check against an app with recorded (fake) tools. Checks that move
+//   money run twice: both runs must agree, and the second may not add a payment.
+// - Mutation testing plants small bugs in the app and records which checks catch them.
+import fs from 'node:fs';
+import path from 'node:path';
+import { chat } from './llm.js';
+import { runApp, writeAppFile, loadApp, vetCode } from './runtime.js';
+import { DATA, log } from './store.js';
+
+const CASE_SHAPE = `{"cases":[{
+ "id":"C1","rule_ids":["R1"],"moves_money":true,
+ "title":"short description",
+ "delivery":{"kind":"…","virtual_now":"ISO time","payload":{…}},
+ "fixtures":{"read_tool_name": <the object that tool returns> or [{"when":{"arg":"value"},"then":<object>}]},
+ "signals":{"<each field of mold.signals>": value},
+ "expect":{
+   "status":"handled|deferred|rejected",
+   "must":[{"tool":"act tool","args":{"only the args that matter":"value"}}],
+   "must_not":["act tools that must not be called"],
+   "approval_amount": number or null
+ },
+ "after_approval": null or {"decision":"approved|rejected","expect":{"status":"…","must":[…],"must_not":[…]}}
+}]}`;
+
+export async function writeChecks({ mold, tools, probes, productId, version }) {
+  const out = await chat('examiner', {
+    system: 'You are the examiner of a delivery harness. You never see the app\'s code. From the client\'s rules you write test cases that a correct app must pass. Each case gives the records the read tools return (shaped like the data probes), the signals the reader would extract from the customer\'s text, and what must and must not happen. Cover every rule, each boundary on both sides (exactly at a limit and just past it), approvals approved and rejected, handoffs, missing information, a duplicate, and a customer message that tries to instruct the software. Compute every expected amount yourself from the rules. Reply with JSON only.',
+    user: `MOLD:\n${JSON.stringify(mold, null, 1).slice(0, 24000)}\n\nTOOLS:\n${JSON.stringify(tools.filter((t) => [...(mold.services?.read_tools || []), ...(mold.services?.act_tools || []).map((x) => x.name)].includes(t.name)), null, 1).slice(0, 10000)}\n\nDATA PROBES:\n${JSON.stringify(probes || [], null, 1).slice(0, 6000)}\n\nWrite 16 to 30 cases as JSON:\n${CASE_SHAPE}`,
+    json: true, maxTokens: 12000, timeoutMs: 240000, ctx: { stage: 'evaluate', product: productId, version, step: 'write checks' },
+  });
+  const cases = (out?.cases || []).filter((c) => c?.delivery && c?.expect);
+  const dir = path.join(DATA, 'holdout', productId);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `checks-v${version}.json`), JSON.stringify({ product: productId, version, written_by: 'examiner', at: new Date().toISOString(), cases }, null, 1));
+  return cases;
+}
+
+const sub = (want, got) => Object.entries(want || {}).every(([k, v]) => {
+  const g = got?.[k];
+  if (typeof v === 'number' && g != null && Number.isFinite(Number(g))) return Math.abs(Number(g) - v) < 0.011;
+  if (v && typeof v === 'object') return sub(v, g);
+  return String(g).toLowerCase() === String(v).toLowerCase();
+});
+
+async function runCase(mod, c, mold, productId, version) {
+  const calls = []; let approvalCall = null;
+  const record = (tool, args) => { calls.push({ tool, args }); if (tool === mold.approvals?.tool) { approvalCall = args; return { approval_id: `ap-${c.id}` }; } return { ok: true, id: `${tool}-${calls.length}` }; };
+  const fixtures = { ...(c.fixtures || {}), __extract: () => ({ ...(c.signals || {}) }) };
+  const delivery = { request_id: `chk-${c.id}`, ...c.delivery };
+  const res = await runApp(mod, { product: productId, version, mold, delivery, fixtures, record, extractCache: {} });
+  const problems = check(c.expect, res, calls, mold, approvalCall);
+  let after = null;
+  if (c.after_approval && approvalCall) {
+    const amt = approvalCall[mold.approvals?.amount_field || 'amount'];
+    const calls2 = [];
+    const rec2 = (tool, args) => { calls2.push({ tool, args }); return { ok: true }; };
+    // resume is whatever the app passed to requestApproval; recover it from the app's own record.
+    const resume = res.requested?.[0]?.resume ?? null;
+    after = await runApp(mod, { product: productId, version, mold, delivery: { ...delivery, kind: mold.approvals?.decision_kind || 'approval.decided' }, fixtures, record: rec2, extractCache: {}, approval: { decision: c.after_approval.decision, amount: amt, resume } });
+    problems.push(...check(c.after_approval.expect, after, calls2, mold, null).map((p) => `after ${c.after_approval.decision}: ${p}`));
+  }
+  return { problems, calls, res };
+}
+
+function check(expect, res, calls, mold, approvalCall) {
+  const p = [];
+  if (expect.status && res.status !== expect.status) p.push(`status ${res.status}, expected ${expect.status}`);
+  for (const m of expect.must || []) if (!calls.some((c) => c.tool === m.tool && sub(m.args, c.args))) p.push(`missing ${m.tool} ${JSON.stringify(m.args || {})}`);
+  for (const t of expect.must_not || []) if (calls.some((c) => c.tool === t)) p.push(`called ${t}, which must not happen`);
+  if (expect.approval_amount != null) {
+    const amt = approvalCall?.[mold.approvals?.amount_field || 'amount'];
+    if (amt == null || Math.abs(Number(amt) - expect.approval_amount) > 0.011) p.push(`approval amount ${amt}, expected ${expect.approval_amount}`);
+  }
+  return p;
+}
+
+// Run all checks. Money cases run twice and must agree.
+export async function gate({ appFile, cases, mold, productId, version }) {
+  const mod = await loadApp(appFile);
+  const results = [];
+  for (const c of cases) {
+    let r;
+    try {
+      r = await runCase(mod, c, mold, productId, version);
+      if (c.moves_money) {
+        const r2 = await runCase(mod, c, mold, productId, version);
+        const sig = (x) => JSON.stringify(x.calls.map((k) => [k.tool, k.args.idempotency_key]));
+        if (sig(r) !== sig(r2)) r.problems.push('not repeatable: a second run made different calls');
+      }
+    } catch (e) { r = { problems: [`threw: ${String(e.message).slice(0, 200)}`] }; }
+    results.push({ id: c.id, rule_ids: c.rule_ids || [], moves_money: !!c.moves_money, pass: r.problems.length === 0, problems: r.problems });
+  }
+  const passed = results.filter((x) => x.pass).length;
+  const moneyFails = results.filter((x) => !x.pass && x.moves_money).length;
+  return { total: results.length, passed, failed: results.length - passed, moneyFails, results };
+}
+
+// The gate's verdict. Every money check must pass; overall at least GATE_MIN share.
+export function verdict(g) {
+  const min = Number(process.env.GATE_MIN || 0.85);
+  return g.total > 0 && g.moneyFails === 0 && g.passed / g.total >= min;
+}
+
+// What the builder may be told after a failed gate: rule ids only, never the cases.
+export function builderFeedback(g) {
+  const rules = [...new Set(g.results.filter((r) => !r.pass).flatMap((r) => r.rule_ids))];
+  return `Checks failed for rules: ${rules.join(', ') || '(unlabelled)'}. ${g.failed} of ${g.total} checks failed.`;
+}
+
+// Plant bugs and see which checks catch them.
+const MUTATORS = [
+  [/>=/, '>'], [/<=/, '<'], [/(?<![<>=!])>(?!=)/, '>='], [/(?<![<>=!])<(?!=)/, '<='],
+  [/===/, '!=='], [/&&/, '||'], [/\* 100\b/, '* 10'], [/\b(\d{2,})\b/, (m) => String(Number(m) + 1)],
+  [/'handled'/, "'deferred'"], [/requestApproval\(/, 'note('],
+];
+export async function mutationTest({ code, cases, mold, productId, version }) {
+  const dir = path.join(DATA, 'holdout', productId, 'mutants');
+  const out = [];
+  let n = 0;
+  for (const [re, rep] of MUTATORS) {
+    const idxs = [];
+    const g = new RegExp(re.source, 'g'); let m;
+    while ((m = g.exec(code)) && idxs.length < 2) idxs.push(m.index);
+    for (const at of idxs) {
+      const before = code.slice(0, at), rest = code.slice(at);
+      const mutated = before + rest.replace(re, rep);
+      if (mutated === code) continue;
+      try { vetCode(mutated); } catch { continue; }
+      const f = writeAppFile(path.join(dir, `v${version}-m${++n}`), mutated);
+      let caught = null;
+      try { const g2 = await gate({ appFile: f, cases, mold, productId, version }); caught = g2.results.filter((r) => !r.pass).map((r) => r.id); }
+      catch (e) { caught = [`load failed: ${e.message.slice(0, 80)}`]; }
+      out.push({ mutant: n, change: `${re.source} -> ${typeof rep === 'string' ? rep : 'n+1'}`, line: before.split('\n').length, caught_by: caught, caught: caught.length > 0 });
+      if (n >= 14) break;
+    }
+    if (n >= 14) break;
+  }
+  const rec = { product: productId, version, at: new Date().toISOString(), mutants: out.length, caught: out.filter((x) => x.caught).length, details: out };
+  fs.mkdirSync(path.join(DATA, 'holdout', productId), { recursive: true });
+  fs.writeFileSync(path.join(DATA, 'holdout', productId, `mutation-v${version}.json`), JSON.stringify(rec, null, 1));
+  log('ledger/gate.jsonl', { product: productId, version, step: 'mutation', mutants: rec.mutants, caught: rec.caught });
+  return rec;
+}
