@@ -8,10 +8,15 @@ import { chat } from './llm.js';
 import { vetCode } from './runtime.js';
 import { DATA, log } from './store.js';
 
+// One meaning of the three statuses, shared by the builder and the examiner.
+export const STATUS_MEANING = `Statuses: "handled" = the delivery was processed to an outcome, including a business decline (booking refused, request declined, reply sent);
+"deferred" = waiting on a person or an approval, or handed to staff; "rejected" = the delivery itself cannot be processed (unknown kind, required ids missing, record not found).`;
+
 export const IO_API = `The app is one ES module with no imports. It exports:
   export async function handle(io)      // every delivery
   export async function onApproval(io)  // optional: when a person approves or rejects (io.approval is set)
 Both return {status: "handled" | "deferred" | "rejected", summary: "one line naming the rule ids it applied"}.
+${STATUS_MEANING}
 
 io (the only way to reach the world):
   io.kind, io.payload, io.request_id      // the delivery
@@ -35,7 +40,11 @@ Rules for the code:
 - When unsure whether a rule applies, take the safer path the mold names (hand to a person, ask, or decline) rather than moving money.
 - Tool errors: let them throw; the runtime retries transient errors. Do not catch and continue after a failed money action.
 - Every customer reply and summary names the rule ids it rests on. Follow mold.replies for style and signature.
-- Round money to 2 decimals in major units, or whole numbers in cents, as mold.money says.`;
+- Round money to 2 decimals in major units, or whole numbers in cents, as mold.money says.
+- Read results may be a bare array or an object wrapping one ({bookings:[…]}, {items:[…]}); normalise before iterating, and treat a missing field as missing, not zero.
+- Payload field names may differ slightly from the mold (member_id vs memberId, days vs days_booked); accept the obvious variants.
+- resume must carry everything onApproval needs (ids, amounts, who to tell): onApproval has no other memory. On reject, follow mold.approvals.on_reject.
+- Accept io.kind variants that mean the same event (e.g. "booking.requested" for "booking.confirm"); an unknown kind returns "rejected".`;
 
 function savePrompt(product, stage, n, text) {
   const dir = path.join(DATA, 'ledger', 'prompts');

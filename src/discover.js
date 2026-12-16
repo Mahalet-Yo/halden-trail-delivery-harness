@@ -97,11 +97,29 @@ export async function discoverGeneric(order, fw, { productId, conversationLog })
       probes.push({ tool: c.tool, args: c.args || {}, out: short(out, 2500) });
     }
   } catch (e) { log('errors.jsonl', { where: 'probe', error: e.message }); }
+  // Fallback when the plan found little (a model rarely knows real ids up front): call the
+  // read tools that need no arguments, then follow the ids they return into get-tools.
+  if (probes.length < 3) {
+    const writeLike = /(create|update|set|post|send|reply|refund|credit|pay|charge|cancel|delete|issue|approve|request|book|assign|close|mark|report|reset|exchange|replace|label|note|ask_person)/i;
+    const readable = Object.values(fw.tools || {}).filter((t) => !writeLike.test(t.name) && !/^(view|ask_person)$/.test(t.name) && !probes.some((p) => p.tool === t.name) && !docs.some((d) => d.tool === t.name));
+    const ids = {};
+    const harvest = (v) => { if (Array.isArray(v)) v.slice(0, 5).forEach(harvest); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (/_?id$/i.test(k) && (typeof x === 'string' || typeof x === 'number')) (ids[k] ||= x); else harvest(x); } };
+    for (const t of readable.filter((t) => !(t.inputSchema?.required || []).length).slice(0, 4)) {
+      const out = await fw.call(t.name, {}).catch((e) => ({ error: e.message }));
+      harvest(out); probes.push({ tool: t.name, args: {}, out: short(out, 2500), auto: true });
+    }
+    for (const t of readable.filter((t) => (t.inputSchema?.required || []).length === 1).slice(0, 6)) {
+      const arg = t.inputSchema.required[0];
+      if (ids[arg] == null || probes.length >= 8) continue;
+      const out = await fw.call(t.name, { [arg]: ids[arg] }).catch((e) => ({ error: e.message }));
+      harvest(out); probes.push({ tool: t.name, args: { [arg]: ids[arg] }, out: short(out, 2500), auto: true });
+    }
+  }
 
   // Round 1: targeted questions.
   const r1 = await chat('analyst', {
     system: ASK_SYSTEM,
-    user: `${JSON.stringify({ ...base, probes, already_asking: suggested.map((s) => s.question) })}\n\nWrite up to ${Math.min(30, MAX_Q - suggested.length - 10)} questions spread across the people by their role, covering: every rule the app must apply with exact numbers and boundaries (is the limit itself included?), what counts as an exception, what goes to a person, approvals (limit, channel, who), money (units, rounding, caps, fees), dates and time zones, each kind of work the app will receive (including scheduled jobs and events that are not customer messages), replies and their style, statuses, errors/retries/duplicates, and what the client measures. JSON: {"questions":[{"persona_id":"…","question":"…","why":"…"}]}`,
+    user: `${JSON.stringify({ ...base, probes, already_asking: suggested.map((s) => s.question) })}\n\nWrite up to ${Math.min(30, MAX_Q - suggested.length - 10)} questions spread across the people by their role, covering: every rule the app must apply with exact numbers and boundaries (is the limit itself included?), what counts as an exception, what goes to a person, approvals (limit, channel, who), money (units, rounding, caps, fees), dates and time zones, each kind of work the app will receive, by its exact event name and fields (including scheduled jobs and events that are not customer messages), replies and their style, statuses, errors/retries/duplicates, and what the client measures. JSON: {"questions":[{"persona_id":"…","question":"…","why":"…"}]}`,
     json: true, maxTokens: 3000, ctx: { stage: 'analyse', product: productId, step: 'questions round 1' },
   });
   const first = [...suggested, ...(r1?.questions || [])].filter((q) => people.some((p) => p.id === q.persona_id));
@@ -123,7 +141,7 @@ export async function discoverGeneric(order, fw, { productId, conversationLog })
 const MOLD_SCHEMA = `{
  "purpose": "one paragraph: what the app does for the client",
  "success_measure": "how the client measures it, in their words",
- "delivery_kinds": [{"kind":"ticket.created | approval.decided | schedule.<name> | …","what":"…","payload_fields":["…"],"how_to_handle":"…"}],
+ "delivery_kinds": [{"kind":"the exact event name the documents, view or people use (e.g. ticket.created, schedule.<name>); invent one only if nobody names it, and list that under defaults","what":"…","payload_fields":["…"],"how_to_handle":"…"}],
  "services": {
    "read_tools": ["tool names the app may call to read"],
    "act_tools": [{"name":"tool","moves_money":false,"amount_field":"field name or null","unit":"cents|units|null","why":"…"}]

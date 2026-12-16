@@ -66,6 +66,7 @@ const FACTS = {
     [/remind|morning|sweep|overdue|schedule|daily/i, 'Every morning, message each member with an overdue tool once, naming the tool and the due date. Never twice in one day.'],
     [/unavailable|available|stock|taken/i, 'If the tool is not available, decline the booking politely and suggest booking again later. No charge.'],
     [/reply|tone|style|message|sign/i, 'Short and friendly, sign off "Fernhill Tool Library desk".'],
+    [/event|kind|name|receive|deliver|webhook|field|payload|work/i, 'The system sends booking.requested (member_id, tool_id, start, days), return.logged (booking_id, returned_at, note) and every morning schedule.overdue_sweep (as_of). Approval answers come back as approval.decided.'],
     [/damage|broken|return|condition/i, 'When a return note says the tool is damaged or broken, mark the booking needs_review and do not charge a late fee yet.'],
   ],
 };

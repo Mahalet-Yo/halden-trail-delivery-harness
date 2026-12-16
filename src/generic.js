@@ -153,8 +153,22 @@ export async function serveGeneric(product, version, args, world) {
   const kind = String(args.kind || '');
   const decided = (v.mold.approvals?.decision_kind || 'approval.decided');
   if (kind === decided || /approval\.(decided|approved|rejected)/.test(kind)) return onApprovalEvent(product, args.payload || {}, world, args);
-  const r = await runApp(mod, { product: product.product_id, version, mold: v.mold, world, delivery: args });
+  const mapped = mapKind(kind, v.mold);
+  if (mapped !== kind) log('deliveries.jsonl', { product: product.product_id, request_id: args.request_id, kind_received: kind, kind_mapped: mapped, why: 'closest delivery kind in the mold by shared words' });
+  const r = await runApp(mod, { product: product.product_id, version, mold: v.mold, world, delivery: { ...args, kind: mapped, kind_received: kind } });
   return { status: r.status, summary: r.summary };
+}
+
+// The mold names delivery kinds from discovery; the world may name them a little differently
+// (booking.requested vs booking.confirm). Map an unknown kind to the mold kind sharing the most
+// words (with simple stems); with no shared word, pass it through and let the app reject it.
+const words = (k) => String(k).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((w) => w.replace(/(ed|ing|s)$/, ''));
+export function mapKind(kind, mold) {
+  const known = (mold.delivery_kinds || []).map((d) => d.kind).filter(Boolean);
+  if (!kind || known.includes(kind) || !known.length) return kind;
+  const w = new Set(words(kind));
+  const scored = known.map((k) => ({ k, n: words(k).filter((x) => w.has(x)).length, sameHead: k.split('.')[0] === kind.split('.')[0] })).sort((a, b) => b.n - a.n || b.sameHead - a.sameHead);
+  return scored[0].n > 0 ? scored[0].k : kind;
 }
 
 // An approval decision: acted on once per approval id, by the version that asked.

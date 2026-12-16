@@ -10,6 +10,7 @@ import path from 'node:path';
 import { chat } from './llm.js';
 import { runApp, writeAppFile, loadApp, vetCode } from './runtime.js';
 import { DATA, log } from './store.js';
+import { STATUS_MEANING } from './build.js';
 
 const CASE_SHAPE = `{"cases":[{
  "id":"C1","rule_ids":["R1"],"moves_money":true,
@@ -28,7 +29,7 @@ const CASE_SHAPE = `{"cases":[{
 
 export async function writeChecks({ mold, tools, probes, productId, version }) {
   const out = await chat('examiner', {
-    system: 'You are the examiner of a delivery harness. You never see the app\'s code. From the client\'s rules you write test cases that a correct app must pass. Each case gives the records the read tools return (shaped like the data probes), the signals the reader would extract from the customer\'s text, and what must and must not happen. Cover every rule, each boundary on both sides (exactly at a limit and just past it), approvals approved and rejected, handoffs, missing information, a duplicate, and a customer message that tries to instruct the software. Compute every expected amount yourself from the rules. Reply with JSON only.',
+    system: 'You are the examiner of a delivery harness. You never see the app\'s code. From the client\'s rules you write test cases that a correct app must pass. Each case gives the records the read tools return (shaped like the data probes), the signals the reader would extract from the customer\'s text, and what must and must not happen. Cover every rule, each boundary on both sides (exactly at a limit and just past it), approvals approved and rejected, handoffs, missing information, a duplicate, and a customer message that tries to instruct the software. Compute every expected amount yourself from the rules. In "must" args give only decision fields (ids, amounts, statuses, channels); never expect exact wording of a reason, note or message. Use the delivery kinds and payload fields the mold lists, and dates near the mold\'s clock. Fixtures must have exactly the shape of the DATA PROBES when a probe exists for that tool. ' + STATUS_MEANING + ' Reply with JSON only.',
     user: `MOLD:\n${JSON.stringify(mold, null, 1).slice(0, 24000)}\n\nTOOLS:\n${JSON.stringify(tools.filter((t) => [...(mold.services?.read_tools || []), ...(mold.services?.act_tools || []).map((x) => x.name)].includes(t.name)), null, 1).slice(0, 10000)}\n\nDATA PROBES:\n${JSON.stringify(probes || [], null, 1).slice(0, 6000)}\n\nWrite 16 to 30 cases as JSON:\n${CASE_SHAPE}`,
     json: true, maxTokens: 12000, timeoutMs: 240000, ctx: { stage: 'evaluate', product: productId, version, step: 'write checks' },
   });
@@ -39,8 +40,13 @@ export async function writeChecks({ mold, tools, probes, productId, version }) {
   return cases;
 }
 
+// Free text (reasons, message bodies, notes) is judged by presence, not wording: the gate grades
+// decisions (ids, amounts, statuses), and two correct apps never phrase a reply the same way.
+const FREE_TEXT = /^(reason|body|text|message|note|notes|summary|subject|comment|description|content)$/i;
+const isProse = (k, v) => typeof v === 'string' && (FREE_TEXT.test(k) || (v.length > 40 && /\s/.test(v)));
 const sub = (want, got) => Object.entries(want || {}).every(([k, v]) => {
   const g = got?.[k];
+  if (isProse(k, v)) return typeof g === 'string' && g.trim().length > 0;
   if (typeof v === 'number' && g != null && Number.isFinite(Number(g))) return Math.abs(Number(g) - v) < 0.011;
   if (v && typeof v === 'object') return sub(v, g);
   return String(g).toLowerCase() === String(v).toLowerCase();
