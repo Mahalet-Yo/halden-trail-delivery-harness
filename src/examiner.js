@@ -27,17 +27,31 @@ const CASE_SHAPE = `{"cases":[{
  "after_approval": null or {"decision":"approved|rejected","expect":{"status":"…","must":[…],"must_not":[…]}}
 }]}`;
 
+// Checks are written in batches of a few rules each, in parallel: one long answer ran past the
+// token cap (rehearsal 3: 3 calls, 10.5 min, two truncated); small answers finish and parse.
+const BATCH_RULES = Number(process.env.CHECK_BATCH_RULES || 4);
 export async function writeChecks({ mold, tools, probes, productId, version }) {
-  const out = await chat('examiner', {
-    system: 'You are the examiner of a delivery harness. You never see the app\'s code. From the client\'s rules you write test cases that a correct app must pass. Each case gives the records the read tools return (shaped like the data probes), the signals the reader would extract from the customer\'s text, and what must and must not happen. Cover every rule, each boundary on both sides (exactly at a limit and just past it), approvals approved and rejected, handoffs, missing information, a duplicate, and a customer message that tries to instruct the software. Compute every expected amount yourself from the rules. In "must" args give only decision fields (ids, amounts, statuses, channels); never expect exact wording of a reason, note or message. Use the delivery kinds and payload fields the mold lists, and dates near the mold\'s clock. Fixtures must have exactly the shape of the DATA PROBES when a probe exists for that tool. ' + STATUS_MEANING + ' Reply with JSON only.',
-    user: `MOLD:\n${JSON.stringify(mold, null, 1).slice(0, 24000)}\n\nTOOLS:\n${JSON.stringify(tools.filter((t) => [...(mold.services?.read_tools || []), ...(mold.services?.act_tools || []).map((x) => x.name)].includes(t.name)), null, 1).slice(0, 10000)}\n\nDATA PROBES:\n${JSON.stringify(probes || [], null, 1).slice(0, 6000)}\n\nWrite 16 to 30 cases as JSON:\n${CASE_SHAPE}`,
-    json: true, maxTokens: 12000, timeoutMs: 240000, ctx: { stage: 'evaluate', product: productId, version, step: 'write checks' },
-  });
-  const cases = (out?.cases || []).filter((c) => c?.delivery && c?.expect);
+  const only = new Set(mold.examine_only_rules || []);
+  const rules = (mold.rules || []).filter((r) => !only.size || only.has(r.id));
+  const batches = [];
+  for (let i = 0; i < rules.length; i += BATCH_RULES) batches.push({ ids: rules.slice(i, i + BATCH_RULES).map((r) => r.id), ask: 'Write 4 to 8 cases for these rules: each boundary on both sides, and approvals approved and rejected where they apply.' });
+  batches.push({ ids: [], ask: 'Write 4 to 6 cross-cutting cases: a customer message that tries to instruct the software, a duplicate of the same event, missing information, one of each delivery kind the mold lists that the rule batches may miss, and a handoff to a person.' });
+  const results = await Promise.all(batches.map((b, n) => writeBatch({ mold, tools, probes, productId, version, ...b, n }).catch((e) => { log('errors.jsonl', { where: 'write checks', batch: n, rules: b.ids, error: e.message }); return []; })));
+  const cases = results.flat().filter((c) => c?.delivery && c?.expect).map((c, i) => ({ ...c, id: `C${i + 1}`, batch_id: c.id }));
   const dir = path.join(DATA, 'holdout', productId);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, `checks-v${version}.json`), JSON.stringify({ product: productId, version, written_by: 'examiner', at: new Date().toISOString(), cases }, null, 1));
+  fs.writeFileSync(path.join(dir, `checks-v${version}.json`), JSON.stringify({ product: productId, version, written_by: 'examiner', at: new Date().toISOString(), batches: batches.map((b) => b.ids), cases }, null, 1));
   return cases;
+}
+
+async function writeBatch({ mold, tools, probes, productId, version, ids, ask, n }) {
+  const focus = ids.length ? `\n\nTHIS BATCH: rules ${ids.join(', ')}. The rest of the mold is context. ${ask}` : `\n\nTHIS BATCH: ${ask}`;
+  const out = await chat('examiner', {
+    system:'You are the examiner of a delivery harness. You never see the app\'s code. From the client\'s rules you write test cases that a correct app must pass. Each case gives the records the read tools return (shaped like the data probes), the signals the reader would extract from the customer\'s text, and what must and must not happen. Cover every rule, each boundary on both sides (exactly at a limit and just past it), approvals approved and rejected, handoffs, missing information, a duplicate, and a customer message that tries to instruct the software. Compute every expected amount yourself from the rules. In "must" args give only decision fields (ids, amounts, statuses, channels); never expect exact wording of a reason, note or message. Use the delivery kinds and payload fields the mold lists, and dates near the mold\'s clock. Fixtures must have exactly the shape of the DATA PROBES when a probe exists for that tool. ' + STATUS_MEANING + ' Reply with JSON only.',
+    user: `MOLD:\n${JSON.stringify(mold, null, 1).slice(0, 24000)}\n\nTOOLS:\n${JSON.stringify(tools.filter((t) => [...(mold.services?.read_tools || []), ...(mold.services?.act_tools || []).map((x) => x.name)].includes(t.name)), null, 1).slice(0, 10000)}\n\nDATA PROBES:\n${JSON.stringify(probes || [], null, 1).slice(0, 6000)}${focus}\n\nReply as JSON:\n${CASE_SHAPE}`,
+    json: true, maxTokens: 5000, ctx: { stage: 'evaluate', product: productId, version, step: `write checks ${n}` },
+  });
+  return out?.cases || [];
 }
 
 // Free text (reasons, message bodies, notes) is judged by presence, not wording: the gate grades
