@@ -32,6 +32,7 @@ export function source() {
     const style = env.SIMHOURS_MODEL_OPENAI_BASE_URL ? 'openai' : 'anthropic';
     return { from: 'sandbox', base: env.SIMHOURS_MODEL_OPENAI_BASE_URL || env.SIMHOURS_MODEL_ANTHROPIC_BASE_URL, style, key: env.SIMHOURS_MODEL_API_KEY, budget: Number(env.SIMHOURS_BUDGET_USD) || null };
   }
+  if (env.NVIDIA_API_KEY && !env.MODEL_API_KEY) return { from: 'operator .env (NVIDIA)', base: env.MODEL_BASE_URL || 'https://integrate.api.nvidia.com/v1', style: 'openai', key: env.NVIDIA_API_KEY, budget: Number(env.MODEL_BUDGET_USD) || null };
   if (env.MODEL_API_KEY && env.MODEL_BASE_URL) return { from: 'operator .env', base: env.MODEL_BASE_URL, style: /anthropic/i.test(env.MODEL_BASE_URL) ? 'anthropic' : 'openai', key: env.MODEL_API_KEY, budget: Number(env.MODEL_BUDGET_USD) || null };
   return null;
 }
@@ -41,7 +42,11 @@ export const available = () => !!source();
 export function modelFor(role) {
   const env = process.env;
   const m = { builder: env.MODEL_BUILDER, examiner: env.MODEL_EXAMINER, reader: env.MODEL_READER, analyst: env.MODEL_ANALYST || env.MODEL_BUILDER }[role];
-  return m || env.MODEL_DEFAULT || gateway?.models?.[role] || gateway?.models?.default || null;
+  if (m || env.MODEL_DEFAULT) return m || env.MODEL_DEFAULT;
+  if (gateway?.models?.[role] || gateway?.models?.default) return gateway.models[role] || gateway.models.default;
+  // NVIDIA defaults, picked by a timed trial on 2026-12-16 (ledger/model-trial.md): fast and valid JSON.
+  if (/nvidia/i.test(source()?.base || '')) return { analyst: 'nvidia/nemotron-3-ultra-550b-a55b', builder: 'nvidia/nemotron-3-ultra-550b-a55b', examiner: 'nvidia/nemotron-3.5-super-vl-120b-a12b', reader: 'nvidia/nemotron-3.5-lightning-30b-a3b' }[role];
+  return null;
 }
 
 // Price per million tokens, only when known (MODEL_PRICES='{"model":[in,out]}'). Unknown cost is
