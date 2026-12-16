@@ -22,7 +22,7 @@ const FORBIDDEN = /\b(require|import\s*\(|import\s+[\w{*]|process\.|globalThis|c
 export function vetCode(code) {
   const m = String(code).match(FORBIDDEN);
   if (m) throw new Error(`generated code uses a forbidden construct: ${m[0]}`);
-  if (!/export\s+(async\s+)?function\s+handle\b/.test(code)) throw new Error('generated code must export async function handle(io)');
+  if (!/export\s+(async\s+)?function\s*\*?\s*handle\b|export\s+(const|let|var)\s+handle\s*=|export\s*\{[^}]*\bhandle\b[^}]*\}/.test(code)) throw new Error('generated code must export async function handle(io)');
 }
 
 const loaded = new Map();
@@ -62,7 +62,9 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
       if (!readTools.has(tool) && !(fixtures && tool in fixtures)) throw new SafetyError(`read of ${tool} not allowed by the mold`);
       if (fixtures) {
         const f = fixtures[tool];
-        const v = typeof f === 'function' ? f(args) : Array.isArray(f) ? (f.find((x) => matches(x.when, args))?.then ?? null) : f;
+        // An array is a when/then table only if its items carry "then"; otherwise it is the tool's result (a list).
+        const table = Array.isArray(f) && f.length && f.every((x) => x && typeof x === 'object' && 'then' in x);
+        const v = typeof f === 'function' ? f(args) : table ? (f.find((x) => matches(x.when, args))?.then ?? null) : f;
         if (v && v.__error) throw Object.assign(new Error(v.__error), { toolError: true });
         return v === undefined ? null : JSON.parse(JSON.stringify(v));
       }
