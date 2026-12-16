@@ -136,7 +136,8 @@ export async function chat(role, { system = '', user, json = false, maxTokens = 
 
   // Reasoning models (NVIDIA Nemotron) think before answering. Thinking pays for the mold, the app
   // and the checks; for reading a message or listing questions it only costs time and tokens.
-  const thinking = think ?? (role === 'builder' || role === 'examiner' || ctx.stage === 'plan');
+  // The examiner stays without: rehearsal 4 showed it reasons until the cap on every call (20/20 at 11000 tokens).
+  const thinking = think ?? (role === 'builder' || ctx.stage === 'plan');
   const nvidia = /nvidia/i.test(src.base);
   const budgetTokens = nvidia && thinking ? maxTokens + Number(process.env.MODEL_THINK_TOKENS || 6000) : maxTokens;
   timeoutMs ||= Math.max(90000, budgetTokens * 45);
@@ -146,17 +147,21 @@ export async function chat(role, { system = '', user, json = false, maxTokens = 
     await slot();
     const t0 = Date.now();
     let status = 0;
+    // Wall-clock watchdog: timers stall while a laptop sleeps, so compare real time every 5 s
+    // (rehearsal 4: one call hung 66 min past its 10-min timeout).
+    const hard = new AbortController();
+    const dog = setInterval(() => { if (Date.now() - t0 > timeoutMs) hard.abort(Object.assign(new Error(`model call exceeded ${Math.round(timeoutMs / 1000)} s`), { name: 'TimeoutError' })); }, 5000);
     try {
       let res, text, tin = null, tout = null, costReported = null;
       if (src.style === 'anthropic') {
-        res = await fetch(`${base}/v1/messages`.replace('/v1/v1/', '/v1/'), { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', 'x-api-key': src.key, authorization: `Bearer ${src.key}`, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model, max_tokens: maxTokens, temperature, system, messages: msgs }) });
+        res = await fetch(`${base}/v1/messages`.replace('/v1/v1/', '/v1/'), { method: 'POST', signal: hard.signal, headers: { 'content-type': 'application/json', 'x-api-key': src.key, authorization: `Bearer ${src.key}`, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model, max_tokens: maxTokens, temperature, system, messages: msgs }) });
         status = res.status;
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw Object.assign(new Error(`model HTTP ${res.status}: ${JSON.stringify(body).slice(0, 300)}`), { status: res.status });
         text = (body.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
         tin = body.usage?.input_tokens ?? null; tout = body.usage?.output_tokens ?? null; costReported = body.usage?.cost_usd ?? body.cost_usd ?? null;
       } else {
-        res = await fetch(`${base}/chat/completions`, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', authorization: `Bearer ${src.key}` }, body: JSON.stringify({ model, max_tokens: budgetTokens, temperature, ...(nvidia ? { chat_template_kwargs: { thinking, enable_thinking: thinking } } : {}), messages: [...(system ? [{ role: 'system', content: system }] : []), ...msgs] }) });
+        res = await fetch(`${base}/chat/completions`, { method: 'POST', signal: hard.signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${src.key}` }, body: JSON.stringify({ model, max_tokens: budgetTokens, temperature, ...(nvidia ? { chat_template_kwargs: { thinking, enable_thinking: thinking } } : {}), messages: [...(system ? [{ role: 'system', content: system }] : []), ...msgs] }) });
         status = res.status;
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw Object.assign(new Error(`model HTTP ${res.status}: ${JSON.stringify(body).slice(0, 300)}`), { status: res.status });
@@ -173,7 +178,10 @@ export async function chat(role, { system = '', user, json = false, maxTokens = 
       try { return extractJson(text); }
       catch (e) {
         if (attempt >= retries) throw e;
-        msgs.push({ role: 'assistant', content: text }, { role: 'user', content: 'That was not valid JSON. Reply with only the JSON, nothing else.' });
+        // Cut off at the cap: echoing the partial answer back only makes the next one longer.
+        const cutOff = tout != null && tout >= budgetTokens * 0.98;
+        if (cutOff) { msgs.splice(1); msgs[0] = { role: 'user', content: `${user}\n\nYour previous answer was cut off for length. Answer more briefly: fewer items, shorter strings, JSON only.` }; }
+        else msgs.push({ role: 'assistant', content: text }, { role: 'user', content: 'That was not valid JSON. Reply with only the JSON, nothing else.' });
         continue;
       }
     } catch (e) {
@@ -182,7 +190,7 @@ export async function chat(role, { system = '', user, json = false, maxTokens = 
       const transient = status === 429 || status >= 500 || e.name === 'TimeoutError' || /fetch failed|ECONN|socket/i.test(e.message);
       if (!transient || attempt >= retries) throw e;
       await sleep(Math.min(1500 * 2 ** attempt, 20000));
-    } finally { release(); }
+    } finally { clearInterval(dog); release(); }
   }
 }
 
