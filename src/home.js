@@ -2,7 +2,9 @@
 // harness's own identity, on GitHub through either
 //   - a GitHub App (GH_APP_ID, GH_APP_KEY_FILE, GH_ORG): repos in the org, as the app's bot, or
 //   - a separate bot account (GH_BOT_TOKEN, optional GH_ORG): repos under the bot, as the bot.
-// With neither, the repo stays local in DATA/products/<id> with a local issue list.
+//   - a plain git remote (SIMHOURS_GIT_REMOTE, the sandbox's): each product is pushed to
+//     <remote>/<product>.git (or the remote with {product} replaced), issues kept in ISSUES.json.
+// With none, the repo stays local in DATA/products/<id> with a local issue list.
 // The harness never uses a person's credentials.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,6 +17,9 @@ const SRC = path.dirname(fileURLToPath(import.meta.url));
 const GH = { id: process.env.GH_APP_ID, keyFile: process.env.GH_APP_KEY_FILE, org: process.env.GH_ORG, botToken: process.env.GH_BOT_TOKEN, private: process.env.GH_REPO_PRIVATE === 'true' };
 export const githubMode = GH.id && GH.keyFile && GH.org ? 'app' : GH.botToken ? 'bot' : null;
 export const githubEnabled = !!githubMode;
+const GIT_REMOTE = process.env.SIMHOURS_GIT_REMOTE || '';
+const remoteFor = (pid) => (GIT_REMOTE.includes('{product}') ? GIT_REMOTE.replace('{product}', pid) : `${GIT_REMOTE.replace(/\/+$/, '')}/${pid}.git`);
+const redact = (u) => String(u).replace(/\/\/[^@/]+@/, '//***@');
 let OWNER = GH.org; // for a bot account without an org, set to the bot's login on first use
 
 // ---------- GitHub App auth ----------
@@ -65,7 +70,7 @@ export async function openHome(product_id, describeText) {
   if (homes.has(product_id)) return homes.get(product_id);
   const dir = path.join(DATA, 'products', product_id);
   fs.mkdirSync(dir, { recursive: true });
-  let ident = { name: 'halden-harness', email: 'harness@localhost' }, repo_url = null;
+  let ident = { name: 'delivery-harness', email: 'delivery-harness@users.noreply.invalid' }, repo_url = null;
   if (githubEnabled) {
     try {
       const token = await installationToken();
@@ -79,7 +84,9 @@ export async function openHome(product_id, describeText) {
   if (!fs.existsSync(path.join(dir, '.git'))) git(dir, ['init', '-q', '-b', 'main']);
   git(dir, ['config', 'user.name', ident.name]);
   git(dir, ['config', 'user.email', ident.email]);
-  const home = { product_id, dir, repo_url, remote: !!repo_url };
+  const plain = !repo_url && GIT_REMOTE ? remoteFor(product_id) : null;
+  if (plain) repo_url = redact(plain).replace(/\.git$/, '');
+  const home = { product_id, dir, repo_url, remote: !!repo_url && !plain, plain };
   homes.set(product_id, home);
   return home;
 }
@@ -112,6 +119,15 @@ export async function closeIssue(home, number, comment) {
   const it = list.find((x) => x.number === number);
   if (it) Object.assign(it, { state: 'closed', closed_at: new Date().toISOString(), comment });
   fs.writeFileSync(f, JSON.stringify(list, null, 2));
+  // Local issue list lives in the repo, so the closed state is committed and pushed too.
+  try { git(home.dir, ['add', 'ISSUES.json']); git(home.dir, ['commit', '-q', '-m', `Close #${number}`]); pushPlain(home, git(home.dir, ['rev-parse', 'HEAD'])); } catch { /* nothing to commit */ }
+}
+
+function pushPlain(home, sha) {
+  if (!home.plain) return;
+  const p = spawn('git', ['-c', 'credential.helper=', 'push', '-q', home.plain, 'HEAD:main'], { cwd: home.dir, stdio: 'ignore', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+  p.on('exit', (code) => log('ledger.jsonl', { stage: 'publish', product: home.product_id, commit: sha, remote: home.repo_url, outcome: code === 0 ? 'pushed' : `push failed (${code})` }));
+  p.on('error', (e) => log('errors.jsonl', { where: 'git-push', error: e.message }));
 }
 
 // Writes files, snapshots the app code the version runs, commits with a message
@@ -122,13 +138,15 @@ export function commitStage(home, { files = {}, message, issue, run_id }) {
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, typeof content === 'string' ? content : JSON.stringify(content, null, 2));
   }
-  for (const name of ['policy.js', 'nlu.js', 'desk.js', 'store.js']) {
+  // The refund desk's code is snapshotted into its repo; model-built apps commit app/app.mjs themselves.
+  if (home.product_id.endsWith('-refund-desk')) for (const name of ['policy.js', 'nlu.js', 'desk.js', 'store.js']) {
     fs.mkdirSync(path.join(home.dir, 'app'), { recursive: true });
     fs.copyFileSync(path.join(SRC, name), path.join(home.dir, 'app', name));
   }
   git(home.dir, ['add', '-A']);
   git(home.dir, ['commit', '-q', '--allow-empty', '-m', `${message}\n\nRefs #${issue} · run ${run_id || 'n/a'}`]);
   const sha = git(home.dir, ['rev-parse', 'HEAD']);
+  pushPlain(home, sha);
   if (home.remote) {
     // Async push: a slow GitHub never blocks deliveries on the event loop.
     installationToken().then((token) => {

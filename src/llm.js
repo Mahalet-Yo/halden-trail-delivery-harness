@@ -46,7 +46,40 @@ export function modelFor(role) {
   if (gateway?.models?.[role] || gateway?.models?.default) return gateway.models[role] || gateway.models.default;
   // NVIDIA defaults, picked by a timed trial on 2026-12-16 (ledger/model-trial.md): fast and valid JSON.
   if (/nvidia/i.test(source()?.base || '')) return { analyst: 'nvidia/nemotron-3-ultra-550b-a55b', builder: 'nvidia/nemotron-3-ultra-550b-a55b', examiner: 'nvidia/nemotron-3.5-super-vl-120b-a12b', reader: 'nvidia/nemotron-3.5-lightning-30b-a3b' }[role];
-  return null;
+  return autoPicked?.[role] || null;
+}
+
+// When nobody names models (the sandbox's gateway), read the service's model list once and
+// pick per role: the strongest for analyst and builder, a different family for the examiner,
+// the smallest for the reader. The choice is logged to ledger/models.jsonl.
+let autoPicked = null, autoTried = false;
+const RANK = [/opus|gpt-5(?!.*mini)|ultra|o3|405b|550b|large|pro/i, /sonnet|gpt-4\.1|gpt-4o(?!-mini)|super|70b|120b|medium/i, /haiku|mini|flash|lightning|nano|small|8b|30b/i];
+const family = (m) => (/claude|opus|sonnet|haiku/i.test(m) ? 'claude' : /gpt|^o\d/i.test(m) ? 'openai' : /gemini/i.test(m) ? 'gemini' : /nemotron|nvidia/i.test(m) ? 'nvidia' : /llama/i.test(m) ? 'llama' : /qwen/i.test(m) ? 'qwen' : String(m).split(/[\/-]/)[0]);
+export function pickModels(ids) {
+  const usable = ids.filter((m) => !/embed|whisper|tts|image|dall|moderation|rerank|audio|vision-only|guard/i.test(m));
+  if (!usable.length) return null;
+  const tier = (m) => { const i = RANK.findIndex((r) => r.test(m)); return i < 0 ? 1.5 : i; };
+  const byStrength = [...usable].sort((x, y) => tier(x) - tier(y));
+  const top = byStrength[0];
+  const examiner = byStrength.find((m) => family(m) !== family(top)) || byStrength.find((m) => m !== top) || top;
+  const reader = [...usable].sort((x, y) => tier(y) - tier(x))[0];
+  return { analyst: top, builder: top, examiner, reader };
+}
+export async function autoModels() {
+  if (autoTried) return autoPicked;
+  autoTried = true;
+  const src = source();
+  if (!src) return null;
+  try {
+    const base = src.base.replace(/\/+$/, '');
+    const url = src.style === 'anthropic' ? `${base}/v1/models`.replace('/v1/v1/', '/v1/') : `${base}/models`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000), headers: { authorization: `Bearer ${src.key}`, 'x-api-key': src.key, 'anthropic-version': '2023-06-01' } });
+    const j = await res.json();
+    const ids = (j.data || j.models || []).map((m) => (typeof m === 'string' ? m : m.id || m.name)).filter(Boolean);
+    autoPicked = pickModels(ids);
+    log('ledger/models.jsonl', { event: 'auto-picked models', from: src.from, offered: ids.length, picked: autoPicked });
+  } catch (e) { log('ledger/models.jsonl', { event: 'model list failed', error: String(e.message).slice(0, 200) }); }
+  return autoPicked;
 }
 
 // Price per million tokens, only when known (MODEL_PRICES='{"model":[in,out]}'). Unknown cost is
@@ -89,10 +122,11 @@ export function extractJson(text) {
 }
 
 // chat(role, {system, user, json, maxTokens, ctx}) -> text, or a parsed object when json is true.
-export async function chat(role, { system = '', user, json = false, maxTokens = 2000, temperature = 0, ctx = {}, timeoutMs = 90000, retries = 3 } = {}) {
+export async function chat(role, { system = '', user, json = false, maxTokens = 2000, temperature = 0, ctx = {}, timeoutMs = null, retries = 3, think = null } = {}) {
   const src = source();
   if (!src) throw new BudgetError('no model configured (set MODEL_BASE_URL and MODEL_API_KEY, or run with a model_gateway)');
-  const model = modelFor(role);
+  let model = modelFor(role);
+  if (!model && !autoTried) { await autoModels(); model = modelFor(role); }
   if (!model) throw new BudgetError(`no model set for role ${role} (MODEL_${role.toUpperCase()} or MODEL_DEFAULT)`);
   const sp = spend();
   const cap = src.budget ? src.budget * 0.9 : null;
@@ -100,6 +134,12 @@ export async function chat(role, { system = '', user, json = false, maxTokens = 
   if (sp.calls >= Number(process.env.MODEL_MAX_CALLS || 2000)) throw new BudgetError('model call cap reached');
   if (process.env.KILL_SWITCH === '1' || state.killed) throw new BudgetError('kill switch on');
 
+  // Reasoning models (NVIDIA Nemotron) think before answering. Thinking pays for the mold, the app
+  // and the checks; for reading a message or listing questions it only costs time and tokens.
+  const thinking = think ?? (role === 'builder' || role === 'examiner' || ctx.stage === 'plan');
+  const nvidia = /nvidia/i.test(src.base);
+  const budgetTokens = nvidia && thinking ? maxTokens + Number(process.env.MODEL_THINK_TOKENS || 6000) : maxTokens;
+  timeoutMs ||= Math.max(90000, budgetTokens * 45);
   const base = src.base.replace(/\/+$/, '');
   const msgs = [{ role: 'user', content: user }];
   for (let attempt = 0; ; attempt++) {
@@ -116,7 +156,7 @@ export async function chat(role, { system = '', user, json = false, maxTokens = 
         text = (body.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
         tin = body.usage?.input_tokens ?? null; tout = body.usage?.output_tokens ?? null; costReported = body.usage?.cost_usd ?? body.cost_usd ?? null;
       } else {
-        res = await fetch(`${base}/chat/completions`, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', authorization: `Bearer ${src.key}` }, body: JSON.stringify({ model, max_tokens: maxTokens, temperature, messages: [...(system ? [{ role: 'system', content: system }] : []), ...msgs] }) });
+        res = await fetch(`${base}/chat/completions`, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', authorization: `Bearer ${src.key}` }, body: JSON.stringify({ model, max_tokens: budgetTokens, temperature, ...(nvidia ? { chat_template_kwargs: { thinking, enable_thinking: thinking } } : {}), messages: [...(system ? [{ role: 'system', content: system }] : []), ...msgs] }) });
         status = res.status;
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw Object.assign(new Error(`model HTTP ${res.status}: ${JSON.stringify(body).slice(0, 300)}`), { status: res.status });
@@ -128,7 +168,7 @@ export async function chat(role, { system = '', user, json = false, maxTokens = 
       sp.calls++; sp.tokens_in += tin || 0; sp.tokens_out += tout || 0;
       if (cost != null) sp.usd += cost; else sp.unknown_cost_calls++;
       save();
-      log('ledger/models.jsonl', { role, model, from: src.from, ms: Date.now() - t0, tokens_in: tin, tokens_out: tout, cost_usd: cost, cost_basis: costReported != null ? 'reported by service' : price ? 'MODEL_PRICES' : 'unknown', ...ctx });
+      log('ledger/models.jsonl', { role, model, from: src.from, ms: Date.now() - t0, tokens_in: tin, tokens_out: tout, cost_usd: cost, cost_basis: costReported != null ? 'reported by service' : price ? 'MODEL_PRICES' : 'unknown', thinking, ...ctx });
       if (!json) return text;
       try { return extractJson(text); }
       catch (e) {

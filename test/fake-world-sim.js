@@ -199,7 +199,7 @@ try {
   const gitLog = (await import('node:child_process')).execFileSync('git', ['log', '--format=%an|%s|%b'], { cwd: home, encoding: 'utf8' });
   console.log('    product repo log:\n' + gitLog.trim().split('\n').filter(Boolean).map((l) => '      ' + l).join('\n'));
   expect((gitLog.match(/Refs #\d+ · run RUN1/g) || []).length === 2, 'two product commits, each naming its issue and the run');
-  expect(/^halden-harness\|/m.test(gitLog), 'product commits authored by the harness identity');
+  expect(/^delivery-harness\|/m.test(gitLog), 'product commits authored by the harness identity');
   const issues = JSON.parse(fs.readFileSync(`${home}/ISSUES.json`, 'utf8'));
   expect(issues.length === 2 && issues.every((i) => i.state === 'closed'), `issues opened and closed (${issues.map((i) => '#' + i.number + ' ' + i.state).join(', ')})`);
   expect(/^[0-9a-f]{40}$/.test(world.marked.release.commit_sha), 'release record carries a real commit sha');

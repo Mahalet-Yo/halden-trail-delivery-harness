@@ -1,0 +1,11 @@
+# Never ship secrets or run data in the image.
+.env
+.env.*
+*.pem
+.git
+node_modules
+data
+data-*
+ledger
+test
+start.ps1

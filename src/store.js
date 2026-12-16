@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const DATA = path.resolve(process.env.DATA_DIR || 'data');
+export const DATA = path.resolve(process.env.DATA_DIR || process.env.SIMHOURS_WORKDIR || 'data');
 fs.mkdirSync(DATA, { recursive: true });
 const FILE = path.join(DATA, 'state.json');
 
