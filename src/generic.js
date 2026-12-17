@@ -46,9 +46,13 @@ async function buildAndGate({ order, pid, version, mold, tools, probes, previous
     let g = await stage(order, pid, 'evaluate', () => gate({ appFile, cases, mold, productId: pid, version, probes }));
     if (!verdict(g)) g = await stage(order, pid, 'referee', () => referee(g, cases, mold, { productId: pid, version }));
     log('ledger/gate.jsonl', { product: pid, version, attempt, total: g.total, passed: g.passed, money_fails: g.moneyFails, disputed: g.disputed || 0, released: verdict(g), failed: g.results.filter((r) => !r.pass).map((r) => ({ id: r.id, rules: r.rule_ids, problems: r.problems })) });
-    last = { code, appFile, gate: g };
-    if (verdict(g)) return last;
+    const cur = { code, appFile, gate: g };
+    if (verdict(g)) return cur;
+    // Keep the best attempt, not the last: fewest money fails, then most passed (rehearsal 9:
+    // attempt 2 had 2 money fails, attempt 3 had 5, and the last one was kept).
+    if (!last || g.moneyFails < last.gate.moneyFails || (g.moneyFails === last.gate.moneyFails && g.passed / g.total > last.gate.passed / last.gate.total)) last = cur;
     feedback = builderFeedback(g);
+    previous = last.code; // the next attempt improves the best code so far
   }
   return { ...last, failedGate: true };
 }

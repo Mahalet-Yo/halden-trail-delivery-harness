@@ -198,9 +198,22 @@ export function verdict(g) {
 }
 
 // What the builder may be told after a failed gate: rule ids only, never the cases.
+// Rule ids plus the kind of each failure (which action was missing or forbidden, a status mismatch, a
+// crash message), never the cases' inputs or expected values: the checks stay hidden, but "R2 ->
+// billing_charge missing" tells a builder where to look (rehearsal 9: rule ids alone did not).
 export function builderFeedback(g) {
-  const rules = [...new Set(g.results.filter((r) => !r.pass && !r.check_wrong).flatMap((r) => r.rule_ids))];
-  return `Checks failed for rules: ${rules.join(', ') || '(unlabelled)'}. ${g.failed} of ${g.total} checks failed.`;
+  const kinds = new Map();
+  for (const r of g.results.filter((x) => !x.pass && !x.check_wrong)) {
+    for (const p of r.problems) {
+      const phase = p.startsWith('after approved') ? 'after an approval' : p.startsWith('after rejected') ? 'after a rejection' : '';
+      const k = /missing (\w+)/.exec(p) ? `${(/missing (\w+)/.exec(p))[1]} not called` : /called (\w+), which must not/.exec(p) ? `${(/called (\w+)/.exec(p))[1]} called when it must not be` : /status (\w+), expected (\w+)/.exec(p) ? `returned "${(/status (\w+)/.exec(p))[1]}" where "${(/expected (\w+)/.exec(p))[1]}" was right` : p.startsWith('threw') || p.includes('threw:') ? `crashed: ${p.replace(/^.*threw:\s*/, '').slice(0, 120)}` : /not repeatable/.test(p) ? 'a second identical run made different calls' : null;
+      if (!k) continue;
+      const key = `${(r.rule_ids || []).join('+') || 'unlabelled'}: ${phase ? phase + ', ' : ''}${k}`;
+      kinds.set(key, (kinds.get(key) || 0) + 1);
+    }
+  }
+  const lines = [...kinds].map(([k, n]) => `- ${k}${n > 1 ? ` (${n} checks)` : ''}`);
+  return `${g.failed} of ${g.total} checks failed. By rule and kind (inputs and expected values are withheld):\n${lines.join('\n') || '- (no detail)'}`;
 }
 
 // Plant bugs and see which checks catch them.

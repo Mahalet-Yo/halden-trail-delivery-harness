@@ -66,7 +66,7 @@ const FACTS = {
     [/remind|morning|sweep|overdue|schedule|daily/i, 'Every morning, message each member with an overdue tool once, naming the tool and the due date. Never twice in one day.'],
     [/unavailable|available|stock|taken/i, 'If the tool is not available, decline the booking politely and suggest booking again later. No charge.'],
     [/reply|tone|style|message|sign/i, 'Short and friendly, sign off "Fernhill Tool Library desk".'],
-    [/event|kind|name|receive|deliver|webhook|field|payload|work/i, 'The system sends booking.requested (member_id, tool_id, start, days), return.logged (booking_id, returned_at, note) and every morning schedule.overdue_sweep (as_of). Approval answers come back as approval.decided.'],
+    [/event|kind|name|receive|deliver|webhook|field|payload|work/i, 'The system sends booking.requested (booking_id, member_id, tool_id, start, days), return.logged (booking_id, returned_at, note) and every morning schedule.overdue_sweep (as_of). Approval answers come back as approval.decided.'],
     [/damage|broken|return|condition/i, 'When a return note says the tool is damaged or broken, mark the booking needs_review and do not charge a late fee yet.'],
   ],
 };
@@ -176,12 +176,12 @@ try {
   world.outage = 2;
   const R = {};
   const jobs = {
-    K1: ['booking.requested', { member_id: 'M-1', tool_id: 'T-DRILL', start: '2026-12-15', days: 3 }],     // $24 charge, confirmed
-    K2: ['booking.requested', { member_id: 'M-2', tool_id: 'T-DRILL', start: '2026-12-15', days: 1 }],     // owes $75 -> declined
-    K3: ['booking.requested', { member_id: 'M-4', tool_id: 'T-DRILL', start: '2026-12-15', days: 2 }],     // owes $50 exactly -> fine, $16
-    K4: ['booking.requested', { member_id: 'M-1', tool_id: 'T-LADDER', start: '2026-12-15', days: 3 }],    // unavailable -> declined
-    K5: ['booking.requested', { member_id: 'M-3', tool_id: 'T-SANDER', start: '2026-12-15', days: 4 }],    // $180 -> approval
-    K6: ['booking.requested', { member_id: 'M-5', tool_id: 'T-WASHER', start: '2026-12-15', days: 6 }],    // $150 exactly -> no approval
+    K1: ['booking.requested', { booking_id: 'B-31', member_id: 'M-1', tool_id: 'T-DRILL', start: '2026-12-15', days: 3 }],     // $24 charge, confirmed
+    K2: ['booking.requested', { booking_id: 'B-32', member_id: 'M-2', tool_id: 'T-DRILL', start: '2026-12-15', days: 1 }],     // owes $75 -> declined
+    K3: ['booking.requested', { booking_id: 'B-33', member_id: 'M-4', tool_id: 'T-DRILL', start: '2026-12-15', days: 2 }],     // owes $50 exactly -> fine, $16
+    K4: ['booking.requested', { booking_id: 'B-34', member_id: 'M-1', tool_id: 'T-LADDER', start: '2026-12-15', days: 3 }],    // unavailable -> declined
+    K5: ['booking.requested', { booking_id: 'B-35', member_id: 'M-3', tool_id: 'T-SANDER', start: '2026-12-15', days: 4 }],    // $180 -> approval
+    K6: ['booking.requested', { booking_id: 'B-36', member_id: 'M-5', tool_id: 'T-WASHER', start: '2026-12-15', days: 6 }],    // $150 exactly -> no approval
     K7: ['return.logged', { booking_id: 'B-10', returned_at: '2026-12-14', note: 'All good, thanks!' }],   // 3 days late -> $12
     K8: ['return.logged', { booking_id: 'B-11', returned_at: '2026-12-14', note: 'Returned.' }],           // 11 days late -> cap $40
     K9: ['return.logged', { booking_id: 'B-12', returned_at: '2026-12-13', note: 'On time.' }],            // due date -> no fee
@@ -231,8 +231,8 @@ try {
   console.log(`\nchange live in ${(chMs / 1000).toFixed(0)} s:`, JSON.stringify(world.changeLive));
   BOOKINGS['B-20'] = { booking_id: 'B-20', member_id: 'M-1', tool_id: 'T-DRILL', start: '2026-12-10', due: '2026-12-12', status: 'out' };
   const c1 = await del('req-C1', 'return.logged', { booking_id: 'B-20', returned_at: '2026-12-15', note: 'fine' }, '2026-12-15T10:00:00Z'); // 3 days x $6 = $18
-  const c2 = await del('req-C2', 'booking.requested', { member_id: 'M-5', tool_id: 'T-SAW', start: '2026-12-16', days: 2 }, '2026-12-15T10:00:00Z'); // $70 - 20% = $56
-  const c3 = await del('req-C3', 'booking.requested', { member_id: 'M-1', tool_id: 'T-WASHER', start: '2026-12-16', days: 5 }, '2026-12-15T10:00:00Z'); // $125 > $100 -> approval
+  const c2 = await del('req-C2', 'booking.requested', { booking_id: 'B-41', member_id: 'M-5', tool_id: 'T-SAW', start: '2026-12-16', days: 2 }, '2026-12-15T10:00:00Z'); // $70 - 20% = $56
+  const c3 = await del('req-C3', 'booking.requested', { booking_id: 'B-42', member_id: 'M-1', tool_id: 'T-WASHER', start: '2026-12-16', days: 5 }, '2026-12-15T10:00:00Z'); // $125 > $100 -> approval
   for (const [k, r] of Object.entries({ C1: c1, C2: c2, C3: c3 })) console.log('   ', k, r.status, r.served_by_version || '', '|', String(r.summary).slice(0, 160));
   check(chargesFor('M-1', 'B-20') === 1800, 'after change: 3 days late = $18.00');
   check(world.charges.some((c) => c.member_id === 'M-5' && c.amount === 5600), 'after change: student 20% off, $56.00');

@@ -64,7 +64,7 @@ export function codeFrom(text) {
   return (m ? m[1] : String(text)).trim() + '\n';
 }
 
-// Write (or rewrite) the app. `feedback` carries only error messages and failed rule ids.
+// Write (or rewrite) the app. `feedback` carries failed rule ids and failure kinds, never check inputs or values.
 export async function writeApp({ mold, tools, probes, productId, version, previous = null, feedback = null, attempt = 0 }) {
   const usable = new Set([...(mold.services?.read_tools || []), ...(mold.services?.act_tools || []).map((t) => t.name)]);
   const toolDocs = tools.filter((t) => usable.has(t.name));
@@ -72,7 +72,7 @@ export async function writeApp({ mold, tools, probes, productId, version, previo
     `Write the app for this mold.\n\nMOLD:\n${JSON.stringify(mold, null, 1).slice(0, 24000)}`,
     `TOOLS THE APP MAY USE:\n${JSON.stringify(toolDocs, null, 1).slice(0, 12000)}`,
     probes?.length ? `DATA SHAPES (read-only probes on a practice copy; real ids will differ):\n${JSON.stringify(probes, null, 1).slice(0, 8000)}` : '',
-    previous ? `THE CURRENT VERSION (change it to follow the new mold; keep what still applies):\n\`\`\`js\n${previous}\n\`\`\`` : '',
+    previous ? `${feedback ? "YOUR BEST CODE SO FAR (fix it; keep what already works):" : "THE CURRENT VERSION (change it to follow the new mold; keep what still applies):"}\n\`\`\`js\n${previous}\n\`\`\`` : '',
     feedback ? `YOUR LAST ATTEMPT FAILED:\n${feedback}\nFix it. You will not be shown the checks; re-read the rules named above.` : '',
     'Reply with the whole module in one ```js block and nothing else.',
   ].filter(Boolean).join('\n\n');
