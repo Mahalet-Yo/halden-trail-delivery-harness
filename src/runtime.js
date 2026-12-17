@@ -72,6 +72,13 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
     },
 
     async act(tool, args = {}, opts = {}) {
+      // An app that calls the approval tool directly would lose what to resume (rehearsal 7: every
+      // approved charge was dropped). Route it through requestApproval with the delivery's fields.
+      if (tool === mold.approvals?.tool && !opts.viaRequest) {
+        const amtField = mold.approvals.amount_field || 'amount';
+        const resume = { ...(typeof io.payload === 'object' ? io.payload : {}), kind: io.kind, amount: args[amtField], approval_args: args };
+        return io.requestApproval({ amount: args[amtField], subject: args.subject ?? args.summary, reason: args.reason ?? args.summary, resume });
+      }
       const spec = actTools.get(tool);
       if (!spec) throw new SafetyError(`action ${tool} not allowed by the mold`);
       if (state.killed) throw new SafetyError('kill switch on: no actions');
@@ -116,7 +123,7 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
       if (!ap.tool) throw new SafetyError('the mold has no approval tool');
       const args = { ...(ap.extra_args || {}), [ap.amount_field || 'amount']: amount, subject: String(subject || '').slice(0, 200), reason: String(reason || '').slice(0, 2000) };
       if (ap.channel) args[ap.channel_field || 'channel'] = ap.channel;
-      const r = await io.act(ap.tool, args, { key: `approval:${canon(resume ?? subject)}` });
+      const r = await io.act(ap.tool, args, { key: `approval:${canon(resume ?? subject)}`, viaRequest: true });
       const id = String(r?.approval_id ?? r?.id ?? r?.approval?.id ?? '');
       requested.push({ approval_id: id, amount, resume });
       if (!fixtures) {

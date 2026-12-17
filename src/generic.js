@@ -7,7 +7,7 @@ import path from 'node:path';
 import { chat, BudgetError } from './llm.js';
 import { discoverGeneric, compileMold, normaliseMold, catalog } from './discover.js';
 import { writeApp, syntaxCheck } from './build.js';
-import { writeChecks, gate, verdict, builderFeedback, mutationTest } from './examiner.js';
+import { writeChecks, gate, verdict, builderFeedback, mutationTest, referee } from './examiner.js';
 import { runApp, loadApp, writeAppFile, SafetyError } from './runtime.js';
 import { openHome, openIssue, closeIssue, commitStage } from './home.js';
 import { state, save, log, DATA, withLock } from './store.js';
@@ -43,8 +43,9 @@ async function buildAndGate({ order, pid, version, mold, tools, probes, previous
     if (err) { feedback = `The module does not load: ${err}`; continue; }
     const appFile = writeAppFile(path.join(versionDir(pid, version), `candidate-${attempt}`), code);
     setStage('testing', 'evaluate', `gate: ${cases.length} holdout checks on v${version}`);
-    const g = await stage(order, pid, 'evaluate', () => gate({ appFile, cases, mold, productId: pid, version }));
-    log('ledger/gate.jsonl', { product: pid, version, attempt, total: g.total, passed: g.passed, money_fails: g.moneyFails, released: verdict(g), failed: g.results.filter((r) => !r.pass).map((r) => ({ id: r.id, rules: r.rule_ids, problems: r.problems })) });
+    let g = await stage(order, pid, 'evaluate', () => gate({ appFile, cases, mold, productId: pid, version }));
+    if (!verdict(g)) g = await stage(order, pid, 'referee', () => referee(g, cases, mold, { productId: pid, version }));
+    log('ledger/gate.jsonl', { product: pid, version, attempt, total: g.total, passed: g.passed, money_fails: g.moneyFails, disputed: g.disputed || 0, released: verdict(g), failed: g.results.filter((r) => !r.pass).map((r) => ({ id: r.id, rules: r.rule_ids, problems: r.problems })) });
     last = { code, appFile, gate: g };
     if (verdict(g)) return last;
     feedback = builderFeedback(g);

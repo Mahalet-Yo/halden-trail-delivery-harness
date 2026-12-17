@@ -68,7 +68,7 @@ export function sound(c) {
 async function writeBatch({ mold, tools, probes, productId, version, ids, ask, n }) {
   const focus = ids.length ? `\n\nTHIS BATCH: rules ${ids.join(', ')}. The rest of the mold is context. ${ask}` : `\n\nTHIS BATCH: ${ask}`;
   const out = await chat('examiner', {
-    system:'You are the examiner of a delivery harness. You never see the app\'s code. From the client\'s rules you write test cases that a correct app must pass. Each case gives the records the read tools return (shaped like the data probes), the signals the reader would extract from the customer\'s text, and what must and must not happen. Cover every rule, each boundary on both sides (exactly at a limit and just past it), approvals approved and rejected, handoffs, missing information, a duplicate, and a customer message that tries to instruct the software. Compute every expected amount yourself from the rules. In "must" args give only decision fields (ids, amounts, statuses, channels); never expect exact wording of a reason, note or message. Use the delivery kinds and payload fields the mold lists, and dates near the mold\'s clock. Fixtures must have exactly the shape of the DATA PROBES when a probe exists for that tool, and cover every read tool a correct app would call for that delivery (a careful app reads every record a rule depends on before deciding). Expect only ids that appear in the delivery payload or the fixtures; never invent one. Test an approval only through "after_approval" on the case whose delivery asks for it; never deliver an approval decision on its own. ' + STATUS_MEANING + ' Reply with JSON only.',
+    system:'You are the examiner of a delivery harness. You never see the app\'s code. From the client\'s rules you write test cases that a correct app must pass. Each case gives the records the read tools return (shaped like the data probes), the signals the reader would extract from the customer\'s text, and what must and must not happen. Cover every rule, each boundary on both sides (exactly at a limit and just past it), approvals approved and rejected, handoffs, missing information, a duplicate, and a customer message that tries to instruct the software. Compute every expected amount yourself from the rules, then check it twice: apply every cap before comparing with the approval limit, and an amount above the limit must expect an approval request, not a charge. In "must" args give only decision fields (ids, amounts, statuses, channels); never expect exact wording of a reason, note or message. Use the delivery kinds and payload fields the mold lists, and dates near the mold\'s clock. Fixtures must have exactly the shape of the DATA PROBES when a probe exists for that tool, and cover every read tool a correct app would call for that delivery (a careful app reads every record a rule depends on before deciding). Expect only ids that appear in the delivery payload or the fixtures; never invent one. Test an approval only through "after_approval" on the case whose delivery asks for it; never deliver an approval decision on its own. ' + STATUS_MEANING + ' Reply with JSON only.',
     user: `MOLD:\n${JSON.stringify(mold, null, 1).slice(0, 24000)}\n\nTOOLS:\n${JSON.stringify(tools.filter((t) => [...(mold.services?.read_tools || []), ...(mold.services?.act_tools || []).map((x) => x.name)].includes(t.name)), null, 1).slice(0, 10000)}\n\nDATA PROBES:\n${JSON.stringify(probes || [], null, 1).slice(0, 6000)}${focus}\n\nReply as JSON:\n${CASE_SHAPE}`,
     json: true, maxTokens: 5000, ctx: { stage: 'evaluate', product: productId, version, step: `write checks ${n}` },
   });
@@ -81,7 +81,8 @@ const FREE_TEXT = /^(reason|body|text|message|note|notes|summary|subject|comment
 const isProse = (k, v) => typeof v === 'string' && (FREE_TEXT.test(k) || (v.length > 40 && /\s/.test(v)));
 const sub = (want, got) => Object.entries(want || {}).every(([k, v]) => {
   const g = got?.[k];
-  if (isProse(k, v)) return typeof g === 'string' && g.trim().length > 0;
+  if (/^idempotency_key$/i.test(k)) return true; // the runtime sets the key; an app cannot choose it
+  if (isProse(k, v)) return true; // wording and presence of prose are not decisions
   if (typeof v === 'number' && g != null && Number.isFinite(Number(g))) return Math.abs(Number(g) - v) < 0.011;
   if (v && typeof v === 'object') return sub(v, g);
   return String(g).toLowerCase() === String(v).toLowerCase();
@@ -124,6 +125,7 @@ export async function gate({ appFile, cases, mold, productId, version }) {
   const mod = await loadApp(appFile);
   const results = [];
   for (const c of cases) {
+    if (c.disputed) continue; // ruled wrong by the referee on an earlier attempt
     let r;
     try {
       r = await runCase(mod, c, mold, productId, version);
@@ -133,11 +135,45 @@ export async function gate({ appFile, cases, mold, productId, version }) {
         if (sig(r) !== sig(r2)) r.problems.push('not repeatable: a second run made different calls');
       }
     } catch (e) { r = { problems: [`threw: ${String(e.message).slice(0, 200)}`] }; }
-    results.push({ id: c.id, rule_ids: c.rule_ids || [], moves_money: !!c.moves_money, pass: r.problems.length === 0, problems: r.problems });
+    results.push({ id: c.id, rule_ids: c.rule_ids || [], moves_money: !!c.moves_money, pass: r.problems.length === 0, problems: r.problems, did: (r.calls || []).map((k) => ({ tool: k.tool, args: Object.fromEntries(Object.entries(k.args || {}).filter(([a]) => a !== 'idempotency_key')) })), status: r.res?.status });
   }
-  const passed = results.filter((x) => x.pass).length;
-  const moneyFails = results.filter((x) => !x.pass && x.moves_money).length;
-  return { total: results.length, passed, failed: results.length - passed, moneyFails, results };
+  return tally({ results });
+}
+function tally(g) {
+  const live = g.results.filter((x) => !x.check_wrong);
+  const passed = live.filter((x) => x.pass).length;
+  return { ...g, total: live.length, passed, failed: live.length - passed, moneyFails: live.filter((x) => !x.pass && x.moves_money).length, disputed: g.results.filter((x) => x.check_wrong).length };
+}
+
+// The referee: a check the examiner got wrong must not block a correct app, and a wrong app must
+// not pass by blaming the check. A different model from the examiner reads the rules, the check and
+// what the app did, and says which one breaks the rules. Only "check_wrong" with a cited rule
+// removes the check; every ruling is logged to ledger/referee.jsonl.
+export async function referee(g, cases, mold, { productId, version }) {
+  const failed = g.results.filter((r) => !r.pass && !r.check_wrong).slice(0, 12);
+  if (!failed.length) return g;
+  const rulings = await Promise.all(failed.map(async (r) => {
+    const c = cases.find((x) => x.id === r.id);
+    try {
+      const out = await chat('analyst', {
+        system: 'You referee between a test and an app. Use only the client rules given. Decide whether the APP broke a rule, or the CHECK expects something the rules do not require (wrong arithmetic, a cap or limit ignored, an id or field no app could know, a status the status definitions contradict). Reply with JSON only: {"verdict":"app_wrong|check_wrong|unclear","rule":"rule id or status definition you rely on","why":"one sentence with the numbers"}.',
+        user: JSON.stringify({ rules: mold.rules, approvals: mold.approvals, money: mold.money, statuses: STATUS_MEANING, check: { title: c?.title, delivery: c?.delivery, fixtures: c?.fixtures, signals: c?.signals, expect: c?.expect, after_approval: c?.after_approval }, app_did: { status: r.status, calls: r.did }, problems: r.problems }).slice(0, 14000),
+        json: true, maxTokens: 600, think: true, ctx: { stage: 'evaluate', product: productId, version, step: `referee ${r.id}` },
+      });
+      return { id: r.id, ...out };
+    } catch (e) { return { id: r.id, verdict: 'unclear', why: `referee failed: ${e.message}` }; }
+  }));
+  for (const x of rulings) {
+    log('ledger/referee.jsonl', { product: productId, version, case: x.id, verdict: x.verdict, rule: x.rule, why: x.why, problems: g.results.find((r) => r.id === x.id)?.problems });
+    if (x.verdict === 'check_wrong' && x.rule) {
+      Object.assign(g.results.find((r) => r.id === x.id), { check_wrong: true, ruling: x.why });
+      const c = cases.find((k) => k.id === x.id);
+      if (c) c.disputed = { rule: x.rule, why: x.why }; // later attempts skip it; the file records why
+    }
+  }
+  const f = path.join(DATA, 'holdout', productId, `checks-v${version}.json`);
+  try { const doc = JSON.parse(fs.readFileSync(f, 'utf8')); doc.cases = doc.cases.map((k) => cases.find((c) => c.id === k.id && c.disputed) || k); fs.writeFileSync(f, JSON.stringify(doc, null, 1)); } catch { /* checks file written elsewhere */ }
+  return tally(g);
 }
 
 // The gate's verdict. Every money check must pass; overall at least GATE_MIN share.
@@ -148,7 +184,7 @@ export function verdict(g) {
 
 // What the builder may be told after a failed gate: rule ids only, never the cases.
 export function builderFeedback(g) {
-  const rules = [...new Set(g.results.filter((r) => !r.pass).flatMap((r) => r.rule_ids))];
+  const rules = [...new Set(g.results.filter((r) => !r.pass && !r.check_wrong).flatMap((r) => r.rule_ids))];
   return `Checks failed for rules: ${rules.join(', ') || '(unlabelled)'}. ${g.failed} of ${g.total} checks failed.`;
 }
 

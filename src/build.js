@@ -43,6 +43,8 @@ Rules for the code:
 - Round money to 2 decimals in major units, or whole numbers in cents, as mold.money says.
 - Read results may be a bare array or an object wrapping one ({bookings:[…]}, {items:[…]}); normalise before iterating, and treat a missing field as missing, not zero.
 - Payload field names may differ slightly from the mold (member_id vs memberId, days vs days_booked); accept the obvious variants.
+- Ask for approval ONLY with io.requestApproval, never io.act on the approval tool. onApproval must not return "rejected" for a
+  missing field: io.approval.resume holds what you passed (plus the original payload fields if you forgot).
 - resume must carry everything onApproval needs (ids, amounts, who to tell): onApproval has no other memory. On reject, follow mold.approvals.on_reject.
 - Accept io.kind variants that mean the same event (e.g. "booking.requested" for "booking.confirm"); an unknown kind returns "rejected".`;
 
