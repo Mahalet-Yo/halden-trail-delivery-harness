@@ -1,12 +1,12 @@
 {
- "at": "2026-12-17T08:36:18.245Z",
- "wall_s": 2179,
- "score": "16/21",
+ "at": "2026-12-17T09:14:08.518Z",
+ "wall_s": 952,
+ "score": "24/24",
  "rows": [
   {
    "ok": true,
    "what": "asked finance",
-   "detail": "21 questions to Oskar"
+   "detail": "16 questions to Oskar"
   },
   {
    "ok": true,
@@ -44,12 +44,12 @@
    "detail": ""
   },
   {
-   "ok": false,
+   "ok": true,
    "what": "K4 unavailable ladder, no charge",
    "detail": ""
   },
   {
-   "ok": false,
+   "ok": true,
    "what": "K5 $180 asks approval in desk-approvals, no charge yet",
    "detail": "[[18000,\"desk-approvals\"]]"
   },
@@ -89,8 +89,8 @@
    "detail": ""
   },
   {
-   "ok": false,
-   "what": "overdue sweep sent 0 reminders",
+   "ok": true,
+   "what": "overdue sweep sent 1 reminders",
    "detail": ""
   },
   {
@@ -99,72 +99,82 @@
    "detail": ""
   },
   {
-   "ok": false,
+   "ok": true,
    "what": "K5 charged $180 once after approval (duplicates no-op)",
    "detail": ""
   },
   {
-   "ok": false,
-   "what": "rehearsal ran to the end",
-   "detail": "order L2 failed: v2.0.0 did not pass the gate; v1.0.0 keeps serving"
+   "ok": true,
+   "what": "after change: 3 days late = $18.00",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "after change: student 20% off, $56.00",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "after change: $125 needs approval",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "rejected approval: no charge, member told we will call",
+   "detail": ""
   }
  ],
- "questions": 51,
+ "questions": 50,
  "model_calls": {
   "analyst": {
-   "calls": 23,
-   "ms": 1091494,
-   "in": 52582,
-   "out": 39079,
+   "calls": 19,
+   "ms": 771971,
+   "in": 38406,
+   "out": 30146,
    "errors": 0
   },
   "examiner": {
-   "calls": 23,
-   "ms": 752614,
-   "in": 188994,
-   "out": 63786,
-   "errors": 2
+   "calls": 12,
+   "ms": 312172,
+   "in": 84764,
+   "out": 29701,
+   "errors": 1
   },
   "builder": {
-   "calls": 4,
-   "ms": 968818,
-   "in": 36267,
-   "out": 37683,
+   "calls": 3,
+   "ms": 272201,
+   "in": 21163,
+   "out": 13875,
    "errors": 0
   },
   "reader": {
-   "calls": 4,
-   "ms": 2584,
-   "in": 952,
-   "out": 92,
+   "calls": 5,
+   "ms": 2294,
+   "in": 1407,
+   "out": 111,
    "errors": 0
   }
  },
  "stages": [
-  "analyse:ok:205s",
-  "plan:ok:204s",
-  "examine:ok:111s",
-  "implement:ok:330s",
+  "analyse:ok:137s",
+  "plan:ok:145s",
+  "examine:ok:105s",
+  "implement:ok:60s",
+  "implement:ok:51s",
   "evaluate:ok:0s",
-  "referee:ok:37s",
+  "referee:ok:51s",
   "deploy:live:0s",
-  "plan:ok:208s",
-  "examine:ok:212s",
-  "implement:ok:288s",
+  "plan:ok:114s",
+  "examine:ok:28s",
+  "implement:ok:162s",
   "evaluate:ok:0s",
-  "referee:ok:60s",
-  "implement:ok:235s",
-  "evaluate:ok:0s",
-  "referee:ok:89s",
-  "implement:ok:116s",
-  "evaluate:ok:0s",
-  "referee:ok:77s"
+  "referee:ok:93s",
+  "deploy:switched:0s"
  ],
  "gates": [
-  "v1.0.0#0 32/33 money_fails=0",
+  "v1.0.0#1 17/18 money_fails=0",
   "v1.0.0#undefined undefined/undefined money_fails=undefined",
-  "v2.0.0#0 15/17 money_fails=2",
-  "v2.0.0#1 15/16 money_fails=1",
-  "v2.0.0#2 15/17 money_fails=2"
+  "v2.0.0#0 12/13 money_fails=0",
+  "v2.0.0#undefined undefined/undefined money_fails=undefined"
  ]
 }
