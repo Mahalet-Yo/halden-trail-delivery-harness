@@ -77,7 +77,7 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
       if (tool === mold.approvals?.tool && !opts.viaRequest) {
         const amtField = mold.approvals.amount_field || 'amount';
         const resume = { ...(typeof io.payload === 'object' ? io.payload : {}), kind: io.kind, amount: args[amtField], approval_args: args };
-        return io.requestApproval({ amount: args[amtField], subject: args.subject ?? args.summary, reason: args.reason ?? args.summary, resume });
+        return io.requestApproval({ amount: args[amtField], subject: args.subject ?? args.summary, reason: args.reason ?? args.summary, resume, extra: args });
       }
       const spec = actTools.get(tool);
       if (!spec) throw new SafetyError(`action ${tool} not allowed by the mold`);
@@ -118,10 +118,11 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
     // The mold's signals: the fixed list of things read from free text. Checks set them directly.
     signals(text) { return io.extract(text, mold.signals || {}, mold.purpose || ''); },
 
-    async requestApproval({ amount, subject, reason, resume }) {
+    async requestApproval({ amount, subject, reason, resume, extra = null }) {
       const ap = mold.approvals || {};
       if (!ap.tool) throw new SafetyError('the mold has no approval tool');
-      const args = { ...(ap.extra_args || {}), [ap.amount_field || 'amount']: amount, subject: String(subject || '').slice(0, 200), reason: String(reason || '').slice(0, 2000) };
+      const own = extra ? Object.fromEntries(Object.entries(extra).filter(([k]) => k !== "idempotency_key")) : {};
+      const args = { ...(ap.extra_args || {}), ...own, [ap.amount_field || "amount"]: amount, subject: String(subject || '').slice(0, 200), reason: String(reason || '').slice(0, 2000) };
       if (ap.channel) args[ap.channel_field || 'channel'] = ap.channel;
       const r = await io.act(ap.tool, args, { key: `approval:${canon(resume ?? subject)}`, viaRequest: true });
       const id = String(r?.approval_id ?? r?.id ?? r?.approval?.id ?? '');

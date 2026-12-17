@@ -165,7 +165,7 @@ function tally(g) {
 // what the app did, and says which one breaks the rules. Only "check_wrong" with a cited rule
 // removes the check; every ruling is logged to ledger/referee.jsonl.
 export async function referee(g, cases, mold, { productId, version }) {
-  const failed = g.results.filter((r) => !r.pass && !r.check_wrong).slice(0, 12);
+  const failed = g.results.filter((r) => !r.pass && !r.check_wrong).slice(0, 20);
   if (!failed.length) return g;
   const rulings = await Promise.all(failed.map(async (r) => {
     const c = cases.find((x) => x.id === r.id);
