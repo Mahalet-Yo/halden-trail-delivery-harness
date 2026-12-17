@@ -1,76 +1,100 @@
-# Halden delivery harness (TRP2 Week 2 interim)
+# Delivery harness (TRP2 Week 2 final)
 
-A Factory contract v1 front door for Sim Hours that takes the Halden Trail refund-desk order through to close.
-It runs on Node ≥ 20 and has no dependencies.
+This is a Factory contract v1 front door for Sim Hours. It takes an order from a client it has never seen and turns it into a running product:
+1. It asks the client's people questions.
+2. It writes down the rules as a **mold**.
+3. Models write the app and, separately, the checks.
+4. A version goes live only when every money check passes.
+5. The product then serves the shift and takes change orders.
+
+It runs on Node ≥ 20 with no npm dependencies.
+
+| To read | File |
+|---|---|
+| Why it is built this way: the one decision everything rests on | [DESIGN.md](DESIGN.md) |
+| What it achieved, every figure linked to its file | [RESULTS.md](RESULTS.md) |
+| Each claim, its evidence, and the known gaps | [CLAIMS.md](CLAIMS.md) |
+| Harness commits and product versions | [RELEASES.md](RELEASES.md) |
+| Logs: Sim Hours scores, rehearsals, the model trial | [ledger/](ledger/) |
+| Every discovery question and answer | [conversations/](conversations/) |
+| Every delivery the products answered | [deliveries/](deliveries/) |
+
+## Run it
 
 ```
-npm start            # front door on http://localhost:8787/mcp; relay client too if SIMHOURS_RELAY_KEY is set
-npm run check        # holdout checks against policy v1 and v2
-npm run sim          # full rehearsal against a fake Sim Hours world
+npm start     # front door: POST /mcp; also /webhook, /health, /status?key=
+npm run sim   # refund-desk regression against a fake Sim Hours world (prints ALL PASSED)
+npm run check # the interim refund desk's 22 holdout checks, policy v1 and v2
+node test/fake-world-library.js   # full rehearsal on a client the harness was not built for (needs a model key)
 ```
 
-Environment: `SIMHOURS_RELAY_KEY` (the `swrelay.v1.…` key for the Relay transport), or `SIMHOURS_SIGNING_SECRET` (the `whsec_…` secret for the HTTPS transport). Also `PORT`, `REPO_URL` (sent in `describe` and in the release record), `DATA_DIR` and `SIMHOURS_URL`.
+On Windows, `start.ps1` loads `.env`, keeps the machine and screen awake, and starts the front door. If a signing secret is set instead of a relay key, it also opens a quick tunnel.
 
-## The path of one delivery
+## Settings
 
-1. Sim Hours calls `deliver`. Over the Relay, [relay.js](src/relay.js) takes it from `endpoint_inbox_next`, acks it, and answers with `endpoint_reply`. Over HTTPS, [server.js](src/server.js) checks the Standard Webhooks signature (`webhook-id.webhook-timestamp.body`, refused if more than 5 minutes off). A repeated `webhook-id` (or relay message) gets the first result back and nothing runs twice ([frontdoor.js](src/frontdoor.js) `once`).
-2. [harness.js](src/harness.js) `deliver`: if this `request_id` already has a result, it returns that result and changes nothing. Otherwise it captures the product's **live version** once, so a delivery that is in flight during a switch finishes on the version it started on. Then it runs the desk with the **app token**, within a 50 s budget. If the budget runs out it answers `deferred` and keeps working.
-3. [desk.js](src/desk.js) reads the ticket (the top-level `text` of `helpdesk_get_ticket`, plus the customer's own replies) and turns the text into flags ([nlu.js](src/nlu.js)). It identifies the order (R9), loads the order and the customer's 90-day returns, and matches the line or kit part. Then it calls `decide()`.
-4. [policy.js](src/policy.js) `decide()` is pure code: dates, money, caps and approvals. Customer text can only set flags. It can never set an amount or an approval.
-5. The desk performs the side effects. Every call has an idempotency key built from stable ids (`refund:<order>:<line>:<part>`, `reply:<ticket>:...`), so a retry, a duplicate approval or a re-sent ticket never pays twice. Amounts go to the world in US cents. Above the limit it calls `teamchat_request_approval` in `refund-approvals` and answers `deferred`. The decision arrives as an `approval.decided` webhook (to `/webhook`, or as a relay item). If that is lost, a poller asks `teamchat_get_approval` every 15 s. Either way the stored plan runs once: a duplicate event, or a webhook after a poll, is a no-op.
-6. Results and logs are written to `data/`: `deliveries.jsonl`, `world.jsonl` (every world call, plus the world's tool schemas), `ledger.jsonl` (stage runs), `orders.jsonl`, `errors.jsonl` and `state.json`. You can view them live at `GET /status?key=<secret>`.
+| Variable | What it does |
+|---|---|
+| `SIMHOURS_RELAY_KEY` | The Relay transport. The harness connects out, so it needs no public address. |
+| `SIMHOURS_SIGNING_SECRET` | The HTTPS transport. Standard Webhooks signatures are checked, and unsigned requests are refused. |
+| `PORT` | Port to serve on (default 8787) |
+| `SIMHOURS_MODEL_API_KEY` and `SIMHOURS_MODEL_OPENAI_BASE_URL` or `SIMHOURS_MODEL_ANTHROPIC_BASE_URL` | Models given by the sandbox. Without model names, the harness reads the service's model list and picks one per role. |
+| `SIMHOURS_BUDGET_USD` | Model calls stop at 90 % of this. Cost is logged as `null` when the service doesn't report it. |
+| `SIMHOURS_GIT_REMOTE` | Where product repos are pushed (`<remote>/<product>.git`, or the remote with `{product}` replaced) |
+| `SIMHOURS_WORKDIR` | Where all working files go (default `data/`) |
+| `NVIDIA_API_KEY` | Outside the sandbox: NVIDIA's free tier, with the models chosen in [ledger/model-trial.md](ledger/model-trial.md) |
+| `MODEL_ANALYST`, `MODEL_BUILDER`, `MODEL_EXAMINER`, `MODEL_READER` | Override the model for a role |
+| `KILL_SWITCH`, `MODEL_MAX_CALLS`, `GATE_MIN` | Stop all model calls; cap the number of calls; set the minimum pass share for release (default 0.85) |
 
-## Orders
+Keys live only in `.env`. Git ignores it, and [.dockerignore](.dockerignore) keeps it out of the image.
 
-- **new_product**: discovery reads `view`, asks Rosa, Tomás, Ivy and Sam 6 targeted questions plus their suggested questions, and reads the policy pages. The answers go into a mold, which marks each value as confirmed or default. The harness opens an issue in the product's home, commits the mold and a snapshot of the app code there, and runs the holdout checks. Then the version is started and health-checked, made live, `mark_build_complete` is called, and the issue is closed.
-- **change**: the change text is parsed into mold v2.0.0 (holiday window, credit bonus, approval limit), with its own issue and commit. v2 starts beside v1 and runs the holdout checks. Traffic switches only when v2 is healthy, then `report_change_live` is called. Tickets opened before the change's `virtual_now` keep v1 rules.
+## Sandbox image
 
-## A home per product
+```
+docker build --platform linux/amd64 -t delivery-harness .
+docker run -e PORT=8080 -p 8080:8080 -e SIMHOURS_SIGNING_SECRET=... delivery-harness
+```
 
-Each product gets its own git repository, separate from this harness repository ([home.js](src/home.js)). It holds `mold.json`, `molds/mold-v<version>.json`, `app/` (the desk code that version runs) and issues. Every commit names its issue and the run (`Refs #2 · run <run_id>`). The holdout checks are never copied there.
+The image is node:22-slim plus git. It runs as a non-root user, writes to `/work`, and holds no credentials.
 
-The harness never uses a person's credentials.
+## How one order runs
 
-- **Without a GitHub App** (the default), the repo stays local in `data/products/<product_id>`, the issues are kept in `ISSUES.json`, and the author is `halden-harness`.
-- **With a GitHub identity of its own**, the harness creates the repo and its issues on GitHub and pushes as that identity. The release record's `repo_url` then points at that repo. If GitHub refuses (for example, an expired token), the harness logs it and keeps the repo local, so a run never stops on GitHub.
+Full detail is in [DESIGN.md](DESIGN.md).
 
-There are two ways to give the harness that identity. Use one, never your personal account.
+```
+order ─► analyse ─► plan ─► examine ─► implement ⇄ evaluate ─► deploy ─► serve
+```
 
-**A. A bot account.** This is the quicker option.
-1. Sign up a separate GitHub account for the harness, for example `<you>-harness-bot`. GitHub allows one free machine account per person.
-2. Signed in as the bot, go to Settings → Developer settings → Personal access tokens → Fine-grained tokens. Choose All repositories, and set Administration, Contents and Issues to Read and write.
-3. In `.env`, set `GH_BOT_TOKEN=<token>`. Repos are created under the bot's account. To put them in an organisation the bot belongs to, also set `GH_ORG=<organisation>`.
+- **Analyse** ([src/discover.js](src/discover.js)): the harness reads the client's view and tools, makes read-only probes, and asks two rounds of questions.
+- **Plan:** the answers are compiled into a mold, where every rule has a source and every unanswered point is a stated default.
+- **Examine** ([src/examiner.js](src/examiner.js)): a different model from the builder writes the checks. It never sees the code.
+- **Implement** ([src/build.js](src/build.js)): the builder writes `app.mjs` against the `io` object in [src/runtime.js](src/runtime.js). It never sees the checks.
+- **Evaluate:**
+  - the gate runs the checks;
+  - a referee rules on disputed failures;
+  - approval follow-ups are added;
+  - planted bugs measure how strong the checks are.
+- **Deploy** ([src/generic.js](src/generic.js), [src/home.js](src/home.js)): the version is committed to the product's own repo as `delivery-harness`, started beside the live one, and switched to once it passes.
 
-**B. A GitHub App.**
-1. Create a free organisation on GitHub. App tokens can create repositories in an organisation, but not in a personal account.
-2. Go to Settings → Developer settings → GitHub Apps → New GitHub App. Untick Webhook. Under Repository permissions, set Administration, Contents and Issues to Read and write. Create the app.
-3. Generate a private key (a `.pem` file) and keep it outside this repository. Install the app on the organisation, for All repositories.
-4. In `.env`, set `GH_APP_ID=<app id>`, `GH_APP_KEY_FILE=<path to .pem>` and `GH_ORG=<organisation>`.
+The runtime, not the generated code, holds every money guard:
+- the tool allow-list;
+- idempotency keys built from the action;
+- the approval limit;
+- customer text read as data;
+- code vetting.
 
-For either option, set `GH_REPO_PRIVATE=true` if you want private repos.
+## Product repos and identity
 
-## Hosting
+Each product gets its own git repo with its mold, app, issues and conversations. The harness never commits as a person. It uses `delivery-harness` locally or with `SIMHOURS_GIT_REMOTE`. It can also use a GitHub identity of its own: a bot account via `GH_BOT_TOKEN`, or a GitHub App via `GH_APP_ID`, `GH_APP_KEY_FILE` and `GH_ORG`. With neither, repos stay local under the working directory. A credential inside a remote URL is masked in every log and release record.
 
-`start.ps1` runs the harness on this machine.
+## The interim refund desk
 
-- **Relay** (recommended): put `SIMHOURS_RELAY_KEY=swrelay.v1.…` in `.env`. The harness connects out to Sim Hours, so it needs no public address and no tunnel. The release leaves out `webhook_url`, and webhooks arrive as relay items.
-- **HTTPS**: put `SIMHOURS_SIGNING_SECRET=whsec_…` in `.env`. `start.ps1` opens a Cloudflare quick tunnel and prints the address to register. The release's `webhook_url` is that address plus `/webhook`.
+The week's interim product, the Halden Trail refund desk, is still here. It runs on hand-written decision code ([src/desk.js](src/desk.js), [src/policy.js](src/policy.js), [checks/holdout.js](checks/holdout.js)). The harness falls back to it, and names the product `<client>-refund-desk`, in three cases:
+- no model is configured;
+- the world is synthetic (Check contract, or `npm run sim`);
+- `FORCE_LEGACY=1` is set.
 
-During Check contract, `world.mcp_url` is synthetic. The harness then makes no world calls and still answers all four tools.
-
-## Checks
-
-[checks/holdout.js](checks/holdout.js) holds 22 checks (`npm run sim` adds 33 end-to-end checks). They are E1–E10, the change examples, and edge cases (day 30/31/61, $250 exactly, R6, R7, R11, prompt injection). The desk code never reads them. A version only goes live if they all pass.
-
-## Known gaps (for Friday)
-
-- No coding agents yet. The "build" configures a hand-written desk from the mold. Friday's client needs a real stage loop: agents generate the app from the mold, a separate examiner model writes the holdouts, and the ledger records per-stage token cost.
-- Discovery uses fixed questions. It should generate questions from the request and follow up on gaps.
-- The NLU is keyword rules. A model (via `model_gateway`) should extract the flags, while the decisions stay in code.
-- Some service field names (shipping fee, delivery date) aren't in the contract. The harness tries likely names and filters them against each tool's schema. Check `data/world.jsonl` after the first practice run.
-- The relay item format is read defensively, because the contract doesn't spell it out. Raw items are logged to `data/relay.jsonl`, with tokens redacted.
-- The GitHub path in `home.js` (bot account or App) has not yet run against a real GitHub identity. Only the fallback has been tested, with a bad token.
+Otherwise every order goes through the general pipeline. Its Sim Hours results are in [RESULTS.md](RESULTS.md) §2.
 
 ## Credits
 
-All code in this repository is mine, written with Claude Code. The policy and examples come from the TRP2 Week 2 brief.
+All code in this repository is ours, written with Claude Code. The Halden Trail policy and examples come from the TRP2 Week 2 brief. The rehearsal worlds in `test/` are our own inventions.

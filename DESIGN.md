@@ -1,0 +1,93 @@
+# Design
+
+This harness takes an order from a client it has never seen, builds a product for that client, and runs it through the shift.
+It lets models write code, but it does not trust that code with anything it can't take back.
+Every figure quoted about how it performed is in [RESULTS.md](RESULTS.md), and each one points to a file under `ledger/`, `conversations/` or `deliveries/`.
+
+## The one decision everything rests on
+
+**The model decides, but only the runtime can act, and the runtime holds every guard that would cost money if it were wrong.**
+
+The builder model writes `app.mjs` from the mold. That code reaches the world only through the `io` object in [src/runtime.js](src/runtime.js). Five guards in that object don't depend on the generated code being right:
+
+| Guard | What it stops | Where |
+|---|---|---|
+| Tool allow-list from the mold | A call to a tool the client never agreed to | `io.read`, `io.act` |
+| Idempotency key built from the action, not the request | Paying twice when a delivery is re-sent under a new id, or retried after a 503 | `io.act`: `product:tool:sha(business key or canonical args)` |
+| Approval limit | A charge above the limit with no matching approved decision | `io.act` for tools marked `moves_money` |
+| Free text read as data | A customer message that tries to instruct the software | `io.extract` / `io.signals`: fixed fields, cached by text hash |
+| Code vetting | Generated code that imports, reads the environment or calls the network | `vetCode` before load |
+| Approval redirect | Generated code that calls the approval tool itself and skips the stored resume step | `io.act` on the approval tool goes through `io.requestApproval`, which keeps the app's own fields and stores what to do once someone decides |
+
+The runtime also gives the app `io.date` and `io.daysBetween`, so every date rule counts days the same way. Rehearsal 11 lost a check to generated code that built a date by gluing `T00:00:00` onto a timestamp.
+
+**How this serves the brief:** the brief pays for correct outcomes and disqualifies anything fabricated or unsafe. A model can misread a rule, and the gate below catches most of those misreadings. A misreading that moves money twice, or past a limit, can't be undone, so those cases are blocked in code that the model never writes.
+
+## Pipeline
+
+```
+order ──► analyse ──► plan ──► examine ──► implement ⇄ evaluate ──► deploy ──► serve
+          discovery   mold     holdout     builder     gate +        beside,    runtime
+          (people,    (rules   checks      writes      mutants       switch     guards
+          docs,       + source,(examiner   app.mjs
+          probes)     defaults)model)
+```
+
+1. **Analyse** ([src/discover.js](src/discover.js)). The harness reads `view`, the tool catalog and any document tools. It makes read-only probe calls on the practice copy so the builder sees real data shapes. If the analyst plans no probes, it calls the read tools that need no arguments and follows the ids they return. It asks questions in two rounds: targeted questions first, then follow-ups on gaps and conflicts, staying under the world's 60-question cap. Every question and answer is logged to `conversations/`.
+2. **Plan.** The analyst compiles a **mold**: purpose, delivery kinds with their exact event names, tools (with money tools and their units), the approval rule, signals read from free text, rules (each with id, source and confidence), handoffs, replies, statuses and money units. Anything nobody answered goes under `defaults` with the reason it is the safe choice.
+3. **Examine** ([src/examiner.js](src/examiner.js)). A different model from the builder writes checks from the mold's rules, four rules per batch, with the batches running in parallel and one extra batch for cross-cutting cases. It never sees the code. The checks are stored outside the product repo, under `holdout/`. The examiner gives only decision fields (ids, amounts, statuses), so a correct app that phrases a reply differently doesn't fail. Checks that cite ids the probes never returned are dropped, and so are approval decisions tested without an approval request first. Records a check needs but didn't supply are filled from the probe data.
+4. **Implement** ([src/build.js](src/build.js)). The builder writes `app.mjs` against a fixed `io` API. Every builder prompt is saved under `ledger/prompts/`, which shows that the checks never reach it. When the gate fails, the builder is told only which rule ids failed and the kind of failure (wrong status, missing call, forbidden call). It never sees the values. It gets its best attempt so far back to fix, and the harness keeps the best attempt (fewest money failures, then the most passes), not the last.
+5. **Evaluate.**
+   - The gate runs every check with recorded tools. Checks that move money run twice, and the second run may not add a payment.
+   - Release needs **every money check to pass** and at least 85% overall (`GATE_MIN`).
+   - **Referee.** When the gate fails, the analyst model (reasoning on) reads each failed check against the mold and rules it `app_wrong` or `check_wrong`, citing a rule. A check ruled wrong is marked `disputed` in the checks file, logged in `ledger/referee.jsonl`, and not scored. Without this, the examiner's impossible checks blocked correct builds. Its cost: a lenient ruling can let a real bug through. That bug still cannot get past the money guards above (see [CLAIMS.md](CLAIMS.md), gap 2).
+   - **Approval follow-ups.** For every input where the app really asked for approval, the gate adds two checks with no referee: approved means the money tool runs, and rejected means it does not.
+   - After release, mutation testing plants small bugs (a limit compared with `>` instead of `>=`, a flipped condition, a number off by one, an approval request dropped). It records which checks catch them, as evidence of how strong the checks are, not as a claim.
+6. **Deploy and serve.**
+   - **New product:** the app is committed to the product's own repo (mold, molds/, conversations/, app/, issues). Then `mark_build_complete` is called.
+   - **Change order:** the analyst changes only what the change says, and marks the changed rules. The examiner writes checks for those rules; the old checks on unchanged rules stay as regression checks. The new version loads beside the old one, and traffic switches only after it passes the gate. A delivery in flight finishes on the version it started on.
+
+## Reliability
+
+- **`request_id` and `webhook-id`:** a repeat of either returns the first result and runs nothing again ([src/frontdoor.js](src/frontdoor.js), [src/harness.js](src/harness.js)).
+- **Approvals:** a decision is acted on once per approval id, under a lock, by the version that asked. It arrives by webhook, relay item or polling, whichever comes first, and the rest are no-ops.
+- **New runs:** a new `run_id` archives the previous run's state, so ids reused across runs can't answer from an old run. This was learned from losing run 2 of the interim.
+- **Tool errors and timeouts:**
+  - 503s and timeouts are retried with backoff.
+  - If a delivery is still unfinished after its 50 s budget, the harness answers `deferred` and keeps working.
+  - A safety refusal answers `deferred` with the reason ("stopped safely"); the harness never guesses.
+- **Long model calls** ([src/llm.js](src/llm.js)):
+  - answers are streamed, because Node's `fetch` gives up after 300 s without response headers, and a reasoning model can think for longer than that;
+  - a wall-clock watchdog aborts a call past its time limit, which scales with the tokens allowed;
+  - an answer cut off at its token limit is retried with "answer more briefly", never used as it is.
+- **The host stays awake.** On this laptop, Windows Modern Standby put the machine to sleep when the screen turned off, which killed rehearsals 4–6. `start.ps1` and the rehearsal script hold the system and the display awake for as long as they run.
+- **Budget and kill switch** ([src/llm.js](src/llm.js)):
+  - every model call is logged with tokens and time;
+  - calls stop at 90% of `SIMHOURS_BUDGET_USD`, at a call cap, or when `KILL_SWITCH` is set;
+  - cost is recorded as `null` when the service doesn't report it, and never estimated.
+
+## Models
+
+There are four roles: analyst, builder, examiner and reader. The examiner is deliberately a different model from the builder, so a misreading the builder makes isn't graded by a model likely to make the same one. Models come from, in priority order:
+1. the order's `model_gateway`;
+2. the sandbox's `SIMHOURS_MODEL_*`;
+3. the operator's `.env`.
+
+When no model names are given, the harness reads the service's model list and picks per role. It takes the strongest for analyst and builder, a different family for the examiner where one exists, and the smallest for the reader. The pick is logged. Reasoning is on only for the builder, the mold (plan stage) and the referee. The examiner runs without it: with reasoning on, its answers were cut off at 11k–18k tokens. Reading a message and listing questions also run without it. That trade-off is measured in `ledger/model-trial.md`.
+
+## Sandbox
+
+[Dockerfile](Dockerfile): linux/amd64, node:22-slim plus git, running as a non-root user. The entrypoint serves the front door on `$PORT`.
+- No credentials are in the image; [.dockerignore](.dockerignore) excludes `.env` and all run data.
+- Working files go to `SIMHOURS_WORKDIR`.
+- Product repos are pushed to `SIMHOURS_GIT_REMOTE` (`<remote>/<product>.git`, or the remote with `{product}` replaced).
+- Credentials in a remote URL are masked in every log and release record.
+
+## Known limits
+
+These are disclosed here and in [CLAIMS.md](CLAIMS.md):
+- Event names are mapped by shared words when the world's names differ from the mold's. A world whose names share no words with what discovery learned falls through to `rejected`.
+- The examiner's checks are only as complete as the mold. A rule nobody mentioned in discovery is neither built nor checked. It shows up in the mold only as a default.
+- The referee is a model and can rule a real failure `check_wrong`.
+- Both rehearsal worlds were written by us; see [RESULTS.md](RESULTS.md) for what was tested where.
+- Mutation testing samples at most 14 mutants per version. A surviving mutant is reported, not fixed automatically.
