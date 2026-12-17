@@ -154,19 +154,59 @@ export async function chat(role, { system = '', user, json = false, maxTokens = 
     try {
       let res, text, tin = null, tout = null, costReported = null;
       if (src.style === 'anthropic') {
-        res = await fetch(`${base}/v1/messages`.replace('/v1/v1/', '/v1/'), { method: 'POST', signal: hard.signal, headers: { 'content-type': 'application/json', 'x-api-key': src.key, authorization: `Bearer ${src.key}`, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model, max_tokens: maxTokens, temperature, system, messages: msgs }) });
+        res = await fetch(`${base}/v1/messages`.replace('/v1/v1/', '/v1/'), { method: 'POST', signal: hard.signal, headers: { 'content-type': 'application/json', 'x-api-key': src.key, authorization: `Bearer ${src.key}`, 'anthropic-version': '2023-06-01', accept: 'text/event-stream' }, body: JSON.stringify({ model, max_tokens: maxTokens, temperature, system, messages: msgs, stream: true }) });
         status = res.status;
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw Object.assign(new Error(`model HTTP ${res.status}: ${JSON.stringify(body).slice(0, 300)}`), { status: res.status });
-        text = (body.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
-        tin = body.usage?.input_tokens ?? null; tout = body.usage?.output_tokens ?? null; costReported = body.usage?.cost_usd ?? body.cost_usd ?? null;
+        if (!res.ok) { const b = await res.text().catch(() => ''); throw Object.assign(new Error(`model HTTP ${res.status}: ${b.slice(0, 300)}`), { status: res.status }); }
+        if (!/event-stream/i.test(res.headers.get('content-type') || '')) {
+          const body = await res.json().catch(() => ({}));
+          text = (body.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+          tin = body.usage?.input_tokens ?? null; tout = body.usage?.output_tokens ?? null; costReported = body.usage?.cost_usd ?? body.cost_usd ?? null;
+        } else {
+          text = '';
+          const dec = new TextDecoder(); let buf = '';
+          for await (const chunk of res.body) {
+            buf += dec.decode(chunk, { stream: true });
+            let i;
+            while ((i = buf.indexOf('\n')) >= 0) {
+              const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+              if (!line.startsWith('data:')) continue;
+              let ev; try { ev = JSON.parse(line.slice(5).trim()); } catch { continue; }
+              if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') text += ev.delta.text;
+              if (ev.type === 'message_start') tin = ev.message?.usage?.input_tokens ?? tin;
+              if (ev.type === 'message_delta' && ev.usage) { tout = ev.usage.output_tokens ?? tout; costReported = ev.usage.cost_usd ?? costReported; }
+              if (ev.type === 'error') throw Object.assign(new Error(`model stream error: ${JSON.stringify(ev.error).slice(0, 300)}`), { status: 500 });
+            }
+          }
+        }
       } else {
-        res = await fetch(`${base}/chat/completions`, { method: 'POST', signal: hard.signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${src.key}` }, body: JSON.stringify({ model, max_tokens: budgetTokens, temperature, ...(nvidia ? { chat_template_kwargs: { thinking, enable_thinking: thinking } } : {}), messages: [...(system ? [{ role: 'system', content: system }] : []), ...msgs] }) });
+        // Streamed: Node's fetch gives up when no headers arrive within 300 s, and a long non-streamed
+        // answer sends none until it is done (rehearsal 10: two builder calls failed at exactly 300 s).
+        res = await fetch(`${base}/chat/completions`, { method: 'POST', signal: hard.signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${src.key}`, accept: 'text/event-stream' }, body: JSON.stringify({ model, max_tokens: budgetTokens, temperature, stream: true, stream_options: { include_usage: true }, ...(nvidia ? { chat_template_kwargs: { thinking, enable_thinking: thinking } } : {}), messages: [...(system ? [{ role: 'system', content: system }] : []), ...msgs] }) });
         status = res.status;
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw Object.assign(new Error(`model HTTP ${res.status}: ${JSON.stringify(body).slice(0, 300)}`), { status: res.status });
-        text = body.choices?.[0]?.message?.content ?? '';
-        tin = body.usage?.prompt_tokens ?? null; tout = body.usage?.completion_tokens ?? null; costReported = body.usage?.cost ?? body.usage?.cost_usd ?? null;
+        if (!res.ok) { const b = await res.text().catch(() => ''); throw Object.assign(new Error(`model HTTP ${res.status}: ${b.slice(0, 300)}`), { status: res.status }); }
+        if (!/event-stream/i.test(res.headers.get('content-type') || '')) {
+          const body = await res.json().catch(() => ({})); // a service that ignored stream:true
+          text = body.choices?.[0]?.message?.content ?? '';
+          tin = body.usage?.prompt_tokens ?? null; tout = body.usage?.completion_tokens ?? null; costReported = body.usage?.cost ?? body.usage?.cost_usd ?? null;
+        } else {
+          text = '';
+          const dec = new TextDecoder(); let buf = '';
+          for await (const chunk of res.body) {
+            buf += dec.decode(chunk, { stream: true });
+            let i;
+            while ((i = buf.indexOf('\n')) >= 0) {
+              const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+              if (!line.startsWith('data:')) continue;
+              const data = line.slice(5).trim();
+              if (data === '[DONE]') continue;
+              let ev; try { ev = JSON.parse(data); } catch { continue; }
+              const d = ev.choices?.[0]?.delta;
+              if (d?.content) text += d.content;
+              if (ev.usage) { tin = ev.usage.prompt_tokens ?? tin; tout = ev.usage.completion_tokens ?? tout; costReported = ev.usage.cost ?? ev.usage.cost_usd ?? costReported; }
+              if (ev.error) throw Object.assign(new Error(`model stream error: ${JSON.stringify(ev.error).slice(0, 300)}`), { status: 500 });
+            }
+          }
+        }
       }
       const price = priceOf(model);
       const cost = costReported != null ? Number(costReported) : price && tin != null && tout != null ? (tin * price[0] + tout * price[1]) / 1e6 : null;

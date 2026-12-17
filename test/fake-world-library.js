@@ -162,7 +162,7 @@ try {
   const worldArg = { mcp_url: `http://localhost:${WORLD_PORT}/mcp`, factory_token: 'F', app_token: 'A', webhook_secret: HOOK_SECRET, expires_at: '2026-12-20T00:00:00Z' };
   const o = await call('submit_order', { order_id: 'L1', run_id: 'LIB1', kind: 'new_product', client_name: 'Fernhill Tool Library', request_text: 'We need software for our tool-library desk: confirm bookings and charge rentals, log returns and charge late fees, and send the morning reminders for overdue tools. Our handbook is a starting point but finance has the current numbers.', world: worldArg, virtual_now: '2026-12-14T08:00:00Z' });
   console.log('order', JSON.stringify(o));
-  const buildMs = await waitFor(() => world.marked, 30 * 60e3, 'mark_build_complete', 'L1');
+  const buildMs = await waitFor(() => world.marked, 45 * 60e3, 'mark_build_complete', 'L1');
   const pid = o.product_id;
   console.log(`\nbuilt in ${(buildMs / 1000).toFixed(0)} s, ${world.asked.length} questions asked`);
   check(world.asked.some((a) => a.persona_id === 'p-oskar'), 'asked finance', `${world.asked.filter((a) => a.persona_id === 'p-oskar').length} questions to Oskar`);
@@ -227,7 +227,7 @@ try {
   // Change order.
   world.changeAnswers = true;
   const c = await call('submit_order', { order_id: 'L2', run_id: 'LIB1', kind: 'change', product_id: pid, client_name: 'Fernhill Tool Library', request_text: 'From today: late fees go up to $6.00 per day, capped at $60.00 per booking. Students get 20% off rentals. And Oskar now wants to see any charge over $100.00. Everything else stays.', world: worldArg, virtual_now: '2026-12-15T09:00:00Z' });
-  const chMs = await waitFor(() => world.changeLive, 30 * 60e3, 'report_change_live', 'L2');
+  const chMs = await waitFor(() => world.changeLive, 45 * 60e3, 'report_change_live', 'L2');
   console.log(`\nchange live in ${(chMs / 1000).toFixed(0)} s:`, JSON.stringify(world.changeLive));
   BOOKINGS['B-20'] = { booking_id: 'B-20', member_id: 'M-1', tool_id: 'T-DRILL', start: '2026-12-10', due: '2026-12-12', status: 'out' };
   const c1 = await del('req-C1', 'return.logged', { booking_id: 'B-20', returned_at: '2026-12-15', note: 'fine' }, '2026-12-15T10:00:00Z'); // 3 days x $6 = $18
