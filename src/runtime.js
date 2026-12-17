@@ -56,6 +56,9 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
     version,
     mold,
     approval, // set on onApproval: {approval_id, decision, amount, resume}
+    // Also at io.resume: builders reach for it there (rehearsal 12: every onApproval read io.resume,
+    // found nothing and gave up, so no approved charge was ever made).
+    resume: approval?.resume ?? null,
     actions, notes, requested,
 
     async read(tool, args = {}) {

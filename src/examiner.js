@@ -44,7 +44,6 @@ export async function writeChecks({ mold, tools, probes, productId, version }) {
   const cold = all.filter((c) => c.delivery.kind === decision || /approval\.(decided|approved|rejected)/.test(c.delivery.kind));
   if (cold.length) log('errors.jsonl', { where: 'write checks', note: 'dropped approval decisions delivered without a request', titles: cold.map((c) => c.title) });
   const cases = all.filter((c) => !cold.includes(c)).map((c, i) => sound({ ...c, id: `${version === "1.0.0" ? "" : "v" + version + "-"}C${i + 1}`, batch_id: c.id }));
-  cases.push(...approvalFollowUps(cases, mold, version));
   const dir = path.join(DATA, 'holdout', productId);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `checks-v${version}.json`), JSON.stringify({ product: productId, version, written_by: 'examiner', at: new Date().toISOString(), batches: batches.map((b) => b.ids), cases }, null, 1));
@@ -55,12 +54,12 @@ export async function writeChecks({ mold, tools, probes, productId, version }) {
 // the examiner wrote none (rehearsal 11: none survived, and an app that ignored approvals passed).
 // Derived from the approval rule alone: approved -> the money action for the approved amount;
 // rejected -> no money moves. Marked synthetic in the checks file.
-export function approvalFollowUps(cases, mold, version) {
+export function approvalFollowUps(askedIn, mold, version) {
   const ap = mold.approvals || {};
   if (!ap.tool) return [];
   const money = (mold.services?.act_tools || []).find((t) => t.moves_money && t.name !== ap.tool);
   if (!money) return [];
-  const asks = cases.filter((c) => !c.disputed && (c.expect?.approval_amount != null || (c.expect?.must || []).some((m) => m.tool === ap.tool)));
+  const asks = askedIn.filter((c) => !c.synthetic); // inputs on which this app really asked for approval (a disputed check's input is still usable)
   const out = [];
   for (const decision of ['approved', 'rejected']) {
     const base = asks.find((c) => !out.some((o) => o.from === c.id)) || asks[0];
@@ -68,7 +67,10 @@ export function approvalFollowUps(cases, mold, version) {
     const expect = decision === 'approved'
       ? { must: [{ tool: money.name, args: {} }] } // the runtime guard already caps it at the approved amount
       : { must_not: [money.name] };
-    out.push({ ...JSON.parse(JSON.stringify(base)), id: `${version === '1.0.0' ? '' : 'v' + version + '-'}A-${decision}`, from: base.id, synthetic: true, moves_money: true, title: `${base.title || base.id}: then ${decision}`, after_approval: { decision, expect } });
+    // Only the base's input is kept: its own expectations may be wrong (rehearsal 12: both bases were
+    // ruled wrong, and the unrefereed copies blocked release). Whether the app should ask is judged by
+    // the base check; this one judges only what happens after a decision, if the app asked.
+    out.push({ ...JSON.parse(JSON.stringify(base)), expect: {}, id:`${version === '1.0.0' ? '' : 'v' + version + '-'}A-${decision}`, from: base.id, synthetic: true, moves_money: true, title: `${base.title || base.id}: then ${decision}`, after_approval: { decision, expect } });
   }
   return out;
 }
@@ -143,7 +145,7 @@ async function runCase(mod, c, mold, productId, version, probes = []) {
     after = await runApp(mod, { product: productId, version, mold, delivery: { ...delivery, kind: mold.approvals?.decision_kind || 'approval.decided' }, fixtures, record: rec2, extractCache: {}, approval: { decision: c.after_approval.decision, amount: amt, resume } });
     problems.push(...check(c.after_approval.expect, after, calls2, mold, null).map((p) => `after ${c.after_approval.decision}: ${p}`));
   }
-  return { problems, calls, res };
+  return { problems, calls, res, asked: !!approvalCall };
 }
 
 function check(expect, res, calls, mold, approvalCall) {
@@ -161,9 +163,12 @@ function check(expect, res, calls, mold, approvalCall) {
 // Run all checks. Money cases run twice and must agree.
 export async function gate({ appFile, cases, mold, productId, version, probes = [] }) {
   const mod = await loadApp(appFile);
-  const results = [];
+  const results = [], askedIn = [];
   for (const c of cases) {
-    if (c.disputed) continue; // ruled wrong by the referee on an earlier attempt
+    if (c.disputed) { // ruled wrong by the referee: not scored, but its input may still make the app ask for approval
+      try { if ((await runCase(mod, c, mold, productId, version, probes)).asked) askedIn.push(c); } catch { /* not scored */ }
+      continue;
+    }
     let r;
     try {
       r = await runCase(mod, c, mold, productId, version, probes);
@@ -173,7 +178,15 @@ export async function gate({ appFile, cases, mold, productId, version, probes = 
         if (sig(r) !== sig(r2)) r.problems.push('not repeatable: a second run made different calls');
       }
     } catch (e) { r = { problems: [`threw: ${String(e.message).slice(0, 200)}`] }; }
-    results.push({ id: c.id, rule_ids: c.rule_ids || [], moves_money: !!c.moves_money, pass: r.problems.length === 0, problems: r.problems, did: (r.calls || []).map((k) => ({ tool: k.tool, args: Object.fromEntries(Object.entries(k.args || {}).filter(([a]) => a !== 'idempotency_key')) })), status: r.res?.status });
+    if (r.asked) askedIn.push(c);
+    results.push({ id: c.id,rule_ids: c.rule_ids || [], moves_money: !!c.moves_money, pass: r.problems.length === 0, problems: r.problems, did: (r.calls || []).map((k) => ({ tool: k.tool, args: Object.fromEntries(Object.entries(k.args || {}).filter(([a]) => a !== 'idempotency_key')) })), status: r.res?.status });
+  }
+  // Approval follow-ups on the inputs where this app really asked: whatever the examiner wrote,
+  // every app that asks for approval is checked for what it does after approve and reject.
+  for (const fu of approvalFollowUps(askedIn, mold, version, cases)) {
+    let r;
+    try { r = await runCase(mod, fu, mold, productId, version, probes); } catch (e) { r = { problems: [`threw: ${String(e.message).slice(0, 200)}`] }; }
+    results.push({ id: fu.id, rule_ids: ['approvals'], moves_money: true, synthetic: true, pass: r.problems.length === 0, problems: r.problems, did: (r.calls || []).map((k) => ({ tool: k.tool })), status: r.res?.status });
   }
   return tally({ results });
 }
@@ -189,7 +202,7 @@ function tally(g) {
 // removes the check; every ruling is logged to ledger/referee.jsonl.
 export async function referee(g, cases, mold, { productId, version }) {
   // Synthetic approval follow-ups follow from the approval rule itself, so they are not refereed.
-  const failed = g.results.filter((r) => !r.pass && !r.check_wrong && !cases.find((c) => c.id === r.id)?.synthetic).slice(0, 20);
+  const failed = g.results.filter((r) => !r.pass && !r.check_wrong && !r.synthetic).slice(0, 20);
   if (!failed.length) return g;
   const rulings = await Promise.all(failed.map(async (r) => {
     const c = cases.find((x) => x.id === r.id);
