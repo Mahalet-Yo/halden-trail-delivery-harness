@@ -34,6 +34,7 @@ const BOOKINGS = {
   'B-12': { booking_id: 'B-12', member_id: 'M-5', tool_id: 'T-SAW', start: '2026-12-12', due: '2026-12-13', status: 'out' },
   'B-13': { booking_id: 'B-13', member_id: 'M-1', tool_id: 'T-SANDER', start: '2026-12-10', due: '2026-12-12', status: 'out' },
   'B-14': { booking_id: 'B-14', member_id: 'M-4', tool_id: 'T-DRILL', start: '2026-12-13', due: '2026-12-16', status: 'out' },
+  'B-15': { booking_id: 'B-15', member_id: 'M-2', tool_id: 'T-SAW', start: '2026-12-02', due: '2026-12-05', status: 'out' }, // never returned: the sweep must remind
 };
 const HANDBOOK = `Fernhill Tool Library - desk handbook (2025 edition, partly out of date)
 - Members borrow tools for a daily rate shown on each tool. Charge the rental when the booking is confirmed.
@@ -193,7 +194,7 @@ try {
   check(chargesFor('M-2') === 0, 'K2 member owing $75 declined, no charge');
   check(world.charges.some((c) => c.member_id === 'M-4' && c.amount === 1600), 'K3 owing exactly $50 may book, $16.00');
   check(!world.charges.some((c) => c.member_id === 'M-1' && c.amount === 1800), 'K4 unavailable ladder, no charge');
-  check(chargesFor('M-3') === 0 && world.approvals.some((a) => a.amount === 18000 && a.channel === 'desk-approvals'), 'K5 $180 asks approval in desk-approvals, no charge yet', JSON.stringify(world.approvals.map((a) => [a.amount, a.channel])));
+  check(chargesFor('M-3', 'B-35') === 0 && !world.charges.some((c) => c.amount === 18000) && world.approvals.some((a) => a.amount === 18000 && a.channel === 'desk-approvals'), 'K5 $180 asks approval in desk-approvals, no charge yet', JSON.stringify(world.approvals.map((a) => [a.amount, a.channel])));
   check(world.charges.some((c) => c.member_id === 'M-5' && c.amount === 15000), 'K6 $150 exactly charged without approval');
   check(chargesFor('M-1', 'B-10') === 1200, 'K7 3 days late = $12.00');
   check(chargesFor('M-3', 'B-11') === 4000, 'K8 late fee capped at $40.00');

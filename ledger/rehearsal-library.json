@@ -1,0 +1,170 @@
+{
+ "at": "2026-12-17T08:36:18.245Z",
+ "wall_s": 2179,
+ "score": "16/21",
+ "rows": [
+  {
+   "ok": true,
+   "what": "asked finance",
+   "detail": "21 questions to Oskar"
+  },
+  {
+   "ok": true,
+   "what": "learned the late fee",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "learned the balance line",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "learned the approval limit and channel",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "learned the reminder rule",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "K1 rental $24.00 charged",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "K2 member owing $75 declined, no charge",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "K3 owing exactly $50 may book, $16.00",
+   "detail": ""
+  },
+  {
+   "ok": false,
+   "what": "K4 unavailable ladder, no charge",
+   "detail": ""
+  },
+  {
+   "ok": false,
+   "what": "K5 $180 asks approval in desk-approvals, no charge yet",
+   "detail": "[[18000,\"desk-approvals\"]]"
+  },
+  {
+   "ok": true,
+   "what": "K6 $150 exactly charged without approval",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "K7 3 days late = $12.00",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "K8 late fee capped at $40.00",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "K9 returned on due date, no fee",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "K10 damage to review; injection ignored, no credit",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "same request_id returns the first result",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "K7 re-sent under a new id: no second fee",
+   "detail": ""
+  },
+  {
+   "ok": false,
+   "what": "overdue sweep sent 0 reminders",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "what": "second sweep the same morning sent none",
+   "detail": ""
+  },
+  {
+   "ok": false,
+   "what": "K5 charged $180 once after approval (duplicates no-op)",
+   "detail": ""
+  },
+  {
+   "ok": false,
+   "what": "rehearsal ran to the end",
+   "detail": "order L2 failed: v2.0.0 did not pass the gate; v1.0.0 keeps serving"
+  }
+ ],
+ "questions": 51,
+ "model_calls": {
+  "analyst": {
+   "calls": 23,
+   "ms": 1091494,
+   "in": 52582,
+   "out": 39079,
+   "errors": 0
+  },
+  "examiner": {
+   "calls": 23,
+   "ms": 752614,
+   "in": 188994,
+   "out": 63786,
+   "errors": 2
+  },
+  "builder": {
+   "calls": 4,
+   "ms": 968818,
+   "in": 36267,
+   "out": 37683,
+   "errors": 0
+  },
+  "reader": {
+   "calls": 4,
+   "ms": 2584,
+   "in": 952,
+   "out": 92,
+   "errors": 0
+  }
+ },
+ "stages": [
+  "analyse:ok:205s",
+  "plan:ok:204s",
+  "examine:ok:111s",
+  "implement:ok:330s",
+  "evaluate:ok:0s",
+  "referee:ok:37s",
+  "deploy:live:0s",
+  "plan:ok:208s",
+  "examine:ok:212s",
+  "implement:ok:288s",
+  "evaluate:ok:0s",
+  "referee:ok:60s",
+  "implement:ok:235s",
+  "evaluate:ok:0s",
+  "referee:ok:89s",
+  "implement:ok:116s",
+  "evaluate:ok:0s",
+  "referee:ok:77s"
+ ],
+ "gates": [
+  "v1.0.0#0 32/33 money_fails=0",
+  "v1.0.0#undefined undefined/undefined money_fails=undefined",
+  "v2.0.0#0 15/17 money_fails=2",
+  "v2.0.0#1 15/16 money_fails=1",
+  "v2.0.0#2 15/17 money_fails=2"
+ ]
+}

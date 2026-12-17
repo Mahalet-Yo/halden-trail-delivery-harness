@@ -43,11 +43,34 @@ export async function writeChecks({ mold, tools, probes, productId, version }) {
   const all = results.flat().filter((c) => c?.delivery && c?.expect);
   const cold = all.filter((c) => c.delivery.kind === decision || /approval\.(decided|approved|rejected)/.test(c.delivery.kind));
   if (cold.length) log('errors.jsonl', { where: 'write checks', note: 'dropped approval decisions delivered without a request', titles: cold.map((c) => c.title) });
-  const cases = all.filter((c) => !cold.includes(c)).map((c, i) => sound({ ...c, id: `C${i + 1}`, batch_id: c.id }));
+  const cases = all.filter((c) => !cold.includes(c)).map((c, i) => sound({ ...c, id: `${version === "1.0.0" ? "" : "v" + version + "-"}C${i + 1}`, batch_id: c.id }));
+  cases.push(...approvalFollowUps(cases, mold, version));
   const dir = path.join(DATA, 'holdout', productId);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `checks-v${version}.json`), JSON.stringify({ product: productId, version, written_by: 'examiner', at: new Date().toISOString(), batches: batches.map((b) => b.ids), cases }, null, 1));
   return cases;
+}
+
+// Every product that asks for approvals gets checks on what happens after the decision, even if
+// the examiner wrote none (rehearsal 11: none survived, and an app that ignored approvals passed).
+// Derived from the approval rule alone: approved -> the money action for the approved amount;
+// rejected -> no money moves. Marked synthetic in the checks file.
+export function approvalFollowUps(cases, mold, version) {
+  const ap = mold.approvals || {};
+  if (!ap.tool) return [];
+  const money = (mold.services?.act_tools || []).find((t) => t.moves_money && t.name !== ap.tool);
+  if (!money) return [];
+  const asks = cases.filter((c) => !c.disputed && (c.expect?.approval_amount != null || (c.expect?.must || []).some((m) => m.tool === ap.tool)));
+  const out = [];
+  for (const decision of ['approved', 'rejected']) {
+    const base = asks.find((c) => !out.some((o) => o.from === c.id)) || asks[0];
+    if (!base) break;
+    const expect = decision === 'approved'
+      ? { must: [{ tool: money.name, args: {} }] } // the runtime guard already caps it at the approved amount
+      : { must_not: [money.name] };
+    out.push({ ...JSON.parse(JSON.stringify(base)), id: `${version === '1.0.0' ? '' : 'v' + version + '-'}A-${decision}`, from: base.id, synthetic: true, moves_money: true, title: `${base.title || base.id}: then ${decision}`, after_approval: { decision, expect } });
+  }
+  return out;
 }
 
 // A check may only expect what a correct app could know. An id in "must" that appears nowhere
@@ -165,7 +188,8 @@ function tally(g) {
 // what the app did, and says which one breaks the rules. Only "check_wrong" with a cited rule
 // removes the check; every ruling is logged to ledger/referee.jsonl.
 export async function referee(g, cases, mold, { productId, version }) {
-  const failed = g.results.filter((r) => !r.pass && !r.check_wrong).slice(0, 20);
+  // Synthetic approval follow-ups follow from the approval rule itself, so they are not refereed.
+  const failed = g.results.filter((r) => !r.pass && !r.check_wrong && !cases.find((c) => c.id === r.id)?.synthetic).slice(0, 20);
   if (!failed.length) return g;
   const rulings = await Promise.all(failed.map(async (r) => {
     const c = cases.find((x) => x.id === r.id);
