@@ -37,17 +37,19 @@ On Windows, `start.ps1` loads `.env`, keeps the machine and screen awake, and st
 | `SIMHOURS_RELAY_KEY` | The Relay transport. The harness connects out, so it needs no public address. |
 | `SIMHOURS_SIGNING_SECRET` | The HTTPS transport. Standard Webhooks signatures are checked, and unsigned requests are refused. |
 | `PORT` | Port to serve on (default 8787) |
-| `SIMHOURS_MODEL_API_KEY` and `SIMHOURS_MODEL_OPENAI_BASE_URL` or `SIMHOURS_MODEL_ANTHROPIC_BASE_URL` | Models given by the sandbox. Without model names, the harness reads the service's model list and picks one per role. |
+| `SIMHOURS_MODEL_API_KEY` and `SIMHOURS_MODEL_OPENAI_BASE_URL` or `SIMHOURS_MODEL_ANTHROPIC_BASE_URL` | Models given by a sandbox, if one is used. Without model names, the harness reads the service's model list and picks one per role. |
 | `SIMHOURS_BUDGET_USD` | Model calls stop at 90 % of this. Cost is logged as `null` when the service doesn't report it. |
 | `SIMHOURS_GIT_REMOTE` | Where product repos are pushed (`<remote>/<product>.git`, or the remote with `{product}` replaced) |
 | `SIMHOURS_WORKDIR` | Where all working files go (default `data/`) |
-| `NVIDIA_API_KEY` | Outside the sandbox: NVIDIA's free tier, with the models chosen in [ledger/model-trial.md](ledger/model-trial.md) |
+| `NVIDIA_API_KEY` | Our own runs: NVIDIA's free tier, with the models chosen in [ledger/model-trial.md](ledger/model-trial.md) |
 | `MODEL_ANALYST`, `MODEL_BUILDER`, `MODEL_EXAMINER`, `MODEL_READER` | Override the model for a role |
 | `KILL_SWITCH`, `MODEL_MAX_CALLS`, `GATE_MIN` | Stop all model calls; cap the number of calls; set the minimum pass share for release (default 0.85) |
 
 Keys live only in `.env`. Git ignores it, and [.dockerignore](.dockerignore) keeps it out of the image.
 
-## Sandbox image
+## Container image (optional)
+
+No sandbox is provided for the Friday submission. As in the interim, the harness runs on our machine with `start.ps1` and connects to Sim Hours over Relay. The image is kept as a second way to run the same code:
 
 ```
 docker build --platform linux/amd64 -t delivery-harness .

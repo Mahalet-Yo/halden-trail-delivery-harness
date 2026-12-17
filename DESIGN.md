@@ -70,12 +70,14 @@ order ──► analyse ──► plan ──► examine ──► implement ⇄
 
 There are four roles: analyst, builder, examiner and reader. The examiner is deliberately a different model from the builder, so a misreading the builder makes isn't graded by a model likely to make the same one. Models come from, in priority order:
 1. the order's `model_gateway`;
-2. the sandbox's `SIMHOURS_MODEL_*`;
+2. `SIMHOURS_MODEL_*`, if a sandbox provides models;
 3. the operator's `.env`.
 
 When no model names are given, the harness reads the service's model list and picks per role. It takes the strongest for analyst and builder, a different family for the examiner where one exists, and the smallest for the reader. The pick is logged. Reasoning is on only for the builder, the mold (plan stage) and the referee. The examiner runs without it: with reasoning on, its answers were cut off at 11k–18k tokens. Reading a message and listing questions also run without it. That trade-off is measured in `ledger/model-trial.md`.
 
-## Sandbox
+## Hosting and the container image
+
+The Friday submission is hosted like the interim: the harness runs on our machine (`start.ps1`) and connects out to Sim Hours over Relay, so it needs no public address. No sandbox is provided. The container image below is kept, and was checked on 2026-12-17 ([ledger/sandbox-check.md](ledger/sandbox-check.md)), as a second way to run the same code.
 
 [Dockerfile](Dockerfile): linux/amd64, node:22-slim plus git, running as a non-root user. The entrypoint serves the front door on `$PORT`.
 - No credentials are in the image; [.dockerignore](.dockerignore) excludes `.env` and all run data.

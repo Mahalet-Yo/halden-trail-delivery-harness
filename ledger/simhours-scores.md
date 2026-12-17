@@ -24,4 +24,3 @@ The interview feedback asked for "the reasoning behind one specific workflow dec
 |---|---|---|---|
 | Friday run 1 | 2026-12-18 | pending | pending |
 | Friday run 2 | 2026-12-18 | pending | pending |
-| Sandbox run | | pending | pending |

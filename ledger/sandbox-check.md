@@ -1,4 +1,6 @@
-# Sandbox image check, 2026-12-17
+# Container image check, 2026-12-17
+
+No sandbox is provided for the Friday submission, which is hosted from our machine over Relay, as in the interim. This check shows the image works as a second way to run the harness.
 
 Image `delivery-harness:final`, built from commit `302de38` with `docker build --platform linux/amd64` (created 2026-12-17T11:06:52Z). The host is arm64, so the image ran under emulation. The test signing secret was a throwaway value made for this test only.
 
