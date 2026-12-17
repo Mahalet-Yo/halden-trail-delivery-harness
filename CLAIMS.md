@@ -24,7 +24,7 @@ The gaps we know about come after the claims. None of them is hidden in any othe
 | 10 | Every discovery question and answer is kept. | Logged | [conversations/](conversations/) |
 | 11 | The model calls cost us nothing we can report, because the free tier returns no cost. We record `null` and never estimate a figure. | Logged | [ledger/rehearsals/r13/models.jsonl](ledger/rehearsals/r13/models.jsonl) |
 | 12 | The refund-desk regression (`npm run sim`) passes on the current code. | Re-runnable | run `npm run sim`; it prints `ALL PASSED` |
-| 13 | The sandbox image runs without credentials and refuses unsigned webhooks. | Re-runnable; not re-verified on the latest commit, see gap 8 | [Dockerfile](Dockerfile), [.dockerignore](.dockerignore) |
+| 13 | The sandbox image runs without credentials and refuses unsigned webhooks. | Logged | [ledger/sandbox-check.md](ledger/sandbox-check.md) (image built from `302de38`), [Dockerfile](Dockerfile), [.dockerignore](.dockerignore) |
 | 14 | Friday runs and the sandbox run | Pending | to be filled in [RESULTS.md](RESULTS.md) §1 and [ledger/simhours-scores.md](ledger/simhours-scores.md) |
 
 ## Known gaps
@@ -36,5 +36,5 @@ The gaps we know about come after the claims. None of them is hidden in any othe
 5. **Event-name mapping uses shared words.** A world whose event names share no words with what discovery learned would answer `rejected`.
 6. **Interim run 3 replied twice to ticket TK-117.** No money moved twice, but the customer got two replies ([RESULTS.md](RESULTS.md) §2). TK-122's $112.20 offer may also be a miss; that is our judgement, not a logged figure.
 7. **The output of `npm run sim` is not kept.** It is a re-runnable claim, not a logged figure. Interim run 1's 70 deliveries are in local `data/` but are not exported here.
-8. **The sandbox image was last built and checked before the latest commits.** That check covered `.env` being absent, 401 on unsigned requests, and writes to `/work`. The rebuild for the current code stalled because Docker Desktop stopped responding on 2026-12-17, and it will be redone before submission.
+8. **The sandbox image has been tested only on this machine**, an arm64 laptop where the amd64 image runs under emulation ([ledger/sandbox-check.md](ledger/sandbox-check.md)). It has not yet run in Sim Hours' sandbox, and code committed after `302de38` needs a rebuild.
 9. **Rehearsals 1–10 and 12 kept no logs** apart from the commit messages describing what each one exposed.
