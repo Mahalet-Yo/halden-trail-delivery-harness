@@ -32,6 +32,9 @@ io (the only way to reach the world):
                                            // asks a person; amount in the approval tool's unit; resume = plain JSON you need later.
                                            // Then return {status:"deferred", ...}. onApproval gets io.approval = {decision, amount, resume}.
   io.note(text)                            // adds to the summary
+  io.date(x)                               // "YYYY-MM-DD" from a date or timestamp string (null if unreadable)
+  io.daysBetween(a, b)                     // whole calendar days from a to b (b later = positive); null if unreadable.
+                                           // Use these for EVERY date rule; never build dates by string concatenation.
 
 Rules for the code:
 - Decide in plain code: dates, amounts, limits, caps and fees are arithmetic on record fields, never guesses.
@@ -74,7 +77,7 @@ export async function writeApp({ mold, tools, probes, productId, version, previo
     'Reply with the whole module in one ```js block and nothing else.',
   ].filter(Boolean).join('\n\n');
   const promptFile = savePrompt(productId, 'implement', `${version}-a${attempt}`, user);
-  const text = await chat('builder', { system: `You are the builder of a delivery harness. You write the decision code of one business app.\n\n${IO_API}`, user, maxTokens: 8000, timeoutMs: 180000, ctx: { stage: 'implement', product: productId, version, attempt, prompt_file: promptFile } });
+  const text = await chat('builder', { system: `You are the builder of a delivery harness. You write the decision code of one business app.\n\n${IO_API}`, user, maxTokens: 8000, ctx: { stage: 'implement', product: productId, version, attempt, prompt_file: promptFile } });
   const code = codeFrom(text);
   vetCode(code);
   return { code, promptFile };

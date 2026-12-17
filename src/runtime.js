@@ -134,6 +134,12 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
     },
 
     note(msg) { notes.push(String(msg)); },
+
+    // Dates as the records write them: a date ("2026-12-14") or a timestamp ("2026-12-14T10:00:00-08:00")
+    // both give the calendar date written in it. Rehearsal 8: an app appended "T00:00:00" to a
+    // timestamp, got an invalid date and silently charged no late fee.
+    date(x) { const s = String(x ?? ''); const m = s.match(/^(\d{4}-\d{2}-\d{2})/); if (m) return m[1]; const d = new Date(s); return Number.isNaN(+d) ? null : d.toISOString().slice(0, 10); },
+    daysBetween(a, b) { const x = io.date(a), y = io.date(b); if (!x || !y) return null; return Math.round((Date.parse(y + 'T00:00:00Z') - Date.parse(x + 'T00:00:00Z')) / 86400000); },
   };
   return io;
 }

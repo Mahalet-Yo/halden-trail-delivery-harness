@@ -82,16 +82,31 @@ const isProse = (k, v) => typeof v === 'string' && (FREE_TEXT.test(k) || (v.leng
 const sub = (want, got) => Object.entries(want || {}).every(([k, v]) => {
   const g = got?.[k];
   if (/^idempotency_key$/i.test(k)) return true; // the runtime sets the key; an app cannot choose it
+  if (/channel/i.test(k) && typeof v === 'string') return String(g ?? '').replace(/^#/, '').toLowerCase() === v.replace(/^#/, '').toLowerCase();
   if (isProse(k, v)) return true; // wording and presence of prose are not decisions
   if (typeof v === 'number' && g != null && Number.isFinite(Number(g))) return Math.abs(Number(g) - v) < 0.011;
   if (v && typeof v === 'object') return sub(v, g);
   return String(g).toLowerCase() === String(v).toLowerCase();
 });
 
-async function runCase(mod, c, mold, productId, version) {
+// A record the check did not supply comes from the real data probed in discovery, with the asked
+// ids filled in: a careful app that reads one record more than the examiner expected is not failed
+// for it (rehearsal 8: every return was rejected because the check left out the member).
+function probeDefaults(probes, given) {
+  const out = {};
+  for (const p of probes || []) {
+    if (p.tool in given || p.tool in out) continue;
+    let v; try { v = typeof p.out === 'string' ? JSON.parse(p.out) : p.out; } catch { continue; }
+    if (!v || v.error) continue;
+    out[p.tool] = (args) => (Array.isArray(v) || Object.values(v).some(Array.isArray) ? v : { ...v, ...args });
+  }
+  return out;
+}
+
+async function runCase(mod, c, mold, productId, version, probes = []) {
   const calls = []; let approvalCall = null;
   const record = (tool, args) => { calls.push({ tool, args }); if (tool === mold.approvals?.tool) { approvalCall = args; return { approval_id: `ap-${c.id}` }; } return { ok: true, id: `${tool}-${calls.length}` }; };
-  const fixtures = { ...(c.fixtures || {}), __extract: () => ({ ...(c.signals || {}) }) };
+  const fixtures = { ...probeDefaults(probes, c.fixtures || {}), ...(c.fixtures || {}), __extract: () => ({ ...(c.signals || {}) }) };
   const delivery = { request_id: `chk-${c.id}`, ...c.delivery };
   const res = await runApp(mod, { product: productId, version, mold, delivery, fixtures, record, extractCache: {} });
   const problems = check(c.expect, res, calls, mold, approvalCall);
@@ -121,16 +136,16 @@ function check(expect, res, calls, mold, approvalCall) {
 }
 
 // Run all checks. Money cases run twice and must agree.
-export async function gate({ appFile, cases, mold, productId, version }) {
+export async function gate({ appFile, cases, mold, productId, version, probes = [] }) {
   const mod = await loadApp(appFile);
   const results = [];
   for (const c of cases) {
     if (c.disputed) continue; // ruled wrong by the referee on an earlier attempt
     let r;
     try {
-      r = await runCase(mod, c, mold, productId, version);
+      r = await runCase(mod, c, mold, productId, version, probes);
       if (c.moves_money) {
-        const r2 = await runCase(mod, c, mold, productId, version);
+        const r2 = await runCase(mod, c, mold, productId, version, probes);
         const sig = (x) => JSON.stringify(x.calls.map((k) => [k.tool, k.args.idempotency_key]));
         if (sig(r) !== sig(r2)) r.problems.push('not repeatable: a second run made different calls');
       }

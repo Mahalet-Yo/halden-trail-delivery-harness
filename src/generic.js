@@ -43,7 +43,7 @@ async function buildAndGate({ order, pid, version, mold, tools, probes, previous
     if (err) { feedback = `The module does not load: ${err}`; continue; }
     const appFile = writeAppFile(path.join(versionDir(pid, version), `candidate-${attempt}`), code);
     setStage('testing', 'evaluate', `gate: ${cases.length} holdout checks on v${version}`);
-    let g = await stage(order, pid, 'evaluate', () => gate({ appFile, cases, mold, productId: pid, version }));
+    let g = await stage(order, pid, 'evaluate', () => gate({ appFile, cases, mold, productId: pid, version, probes }));
     if (!verdict(g)) g = await stage(order, pid, 'referee', () => referee(g, cases, mold, { productId: pid, version }));
     log('ledger/gate.jsonl', { product: pid, version, attempt, total: g.total, passed: g.passed, money_fails: g.moneyFails, disputed: g.disputed || 0, released: verdict(g), failed: g.results.filter((r) => !r.pass).map((r) => ({ id: r.id, rules: r.rule_ids, problems: r.problems })) });
     last = { code, appFile, gate: g };
@@ -120,7 +120,7 @@ export async function runChangeGeneric(order, { fw, product, setStage, REPO_URL 
   const fresh = await stage(order, pid, 'examine', () => writeChecks({ mold: { ...mold, examine_only_rules: focus.rules.map((r) => r.id) }, tools, probes: product.probes || [], productId: pid, version }));
   const cases = [...oldCases, ...fresh];
   const code0 = fs.readFileSync(old.appFile, 'utf8');
-  const built = await buildAndGate({ order, pid, version, mold, tools, probes: [], previous: code0, cases, setStage });
+  const built = await buildAndGate({ order, pid, version, mold, tools, probes: product.probes || [], previous: code0, cases, setStage });
   if (!built?.code || (built.failedGate && built.gate.moneyFails > 0)) throw new Error(`v${version} did not pass the gate; v${product.live} keeps serving`);
   // Blue-green: the new version is loaded beside the live one, then traffic switches.
   const live = writeAppFile(versionDir(pid, version), built.code);
