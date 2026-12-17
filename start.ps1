@@ -4,12 +4,12 @@
 # With a relay key, no tunnel is started. Stop with Ctrl+C.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-# Keep Windows awake while the harness runs (the screen may still turn off). Released when this
+# Keep Windows awake while the harness runs and the screen on: this laptop uses Modern Standby, which sleeps and drops the network as soon as the screen turns off. Released when this
 # window closes. Rehearsals 4 and 5 stalled because the laptop slept mid-build. Closing the lid
 # can still sleep the machine, depending on power settings.
 Add-Type -Namespace Harness -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
-[void][Harness.Power]::SetThreadExecutionState([uint32]'0x80000001')  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
-Write-Host 'Keeping Windows awake while the harness runs.' -ForegroundColor DarkGray
+[void][Harness.Power]::SetThreadExecutionState([uint32]'0x80000003')  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+Write-Host 'Keeping Windows awake and the screen on while the harness runs.' -ForegroundColor DarkGray
 if (Test-Path .env) {
   Get-Content .env | Where-Object { $_ -match '^\s*([A-Z_]+)\s*=\s*(.+?)\s*$' } | ForEach-Object { Set-Item "env:$($Matches[1])" $Matches[2] }
 }
