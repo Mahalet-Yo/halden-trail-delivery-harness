@@ -18,7 +18,10 @@ const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const canon = (v) => (Array.isArray(v) ? `[${v.map(canon).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().filter((k) => k !== 'idempotency_key').map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}` : JSON.stringify(v));
 
 // Generated code may not reach outside its io object.
-const FORBIDDEN = /\b(require|import\s*\(|import\s+[\w{*]|process\.|globalThis|child_process|eval\s*\(|new\s+Function|fetch\s*\(|XMLHttpRequest|WebSocket|fs\.|Deno|Bun)\b/;
+// Each item has its own word boundary. The old list matched the bare word "require", so a comment
+// like "refunds above €50 require approval" rejected two Larkspur builds (run 1, 2026-12-18); its
+// trailing \b also let import('x') and eval('x') through, because "(" and "'" share no boundary.
+const FORBIDDEN = /\brequire\s*\(|\bimport\s*\(|^\s*import\s+[\w{*]|\bprocess\.|\bglobalThis\b|\bchild_process\b|\beval\s*\(|\bnew\s+Function\b|\bfetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b|\bfs\.|\bDeno\b|\bBun\b/m;
 export function vetCode(code) {
   const m = String(code).match(FORBIDDEN);
   if (m) throw new Error(`generated code uses a forbidden construct: ${m[0]}`);

@@ -16,7 +16,8 @@ const MAX_BUILDS = Number(process.env.MAX_BUILD_ATTEMPTS || 3);
 // The product must be live within 2 hours of the run starting (tutor, 2026-12-18). Three attempts
 // take about 5-10 minutes, so if the best one still fails a money check (nothing would be released)
 // keep trying, up to MAX_BUILDS_TIMED attempts and only until BUILD_DEADLINE_MIN after the order.
-const MAX_BUILDS_TIMED = Number(process.env.MAX_BUILD_ATTEMPTS_TIMED || 8);
+// Larkspur run 1: 8 attempts took only 7 minutes (about 35 s each), far inside the 75-minute window.
+const MAX_BUILDS_TIMED = Number(process.env.MAX_BUILD_ATTEMPTS_TIMED || 16);
 const BUILD_DEADLINE_MIN = Number(process.env.BUILD_DEADLINE_MIN || 75);
 export function keepBuilding(attempt, best, startedAt, now = Date.now()) {
   if (attempt < MAX_BUILDS) return true;
@@ -41,6 +42,32 @@ async function stage(order, pid, name, fn) {
 
 const versionDir = (pid, v) => path.join(DATA, 'products-live', pid, `v${v}`);
 
+// The previous attempt's mold, checks and answers for this order, or null if any is missing.
+function loadPrevious(pid, order) {
+  try {
+    const mold = JSON.parse(fs.readFileSync(path.join(DATA, 'products', pid, 'mold.json'), 'utf8'));
+    const file = JSON.parse(fs.readFileSync(path.join(DATA, 'holdout', pid, 'checks-v1.0.0.json'), 'utf8'));
+    const cases = Array.isArray(file) ? file : file.cases;
+    const convo = path.join(DATA, 'conversations', `${pid}.jsonl`);
+    const asked = fs.existsSync(convo) ? fs.readFileSync(convo, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((a) => a.run_id === order.run_id && a.question) : [];
+    if (!mold?.rules?.length || !cases?.length) return null;
+    // The best app the previous process built for this order (fewest money fails, then most passed),
+    // so the builder starts from it instead of from nothing.
+    let code = null;
+    try {
+      const since = order.received_at || '';
+      const tries = fs.readFileSync(path.join(DATA, 'ledger', 'gate.jsonl'), 'utf8').trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } })
+        .filter((g) => g && g.product === pid && g.version === '1.0.0' && Number.isInteger(g.attempt) && g.total && g.at >= since);
+      tries.sort((a, b) => a.money_fails - b.money_fails || b.passed / b.total - a.passed / a.total);
+      // A candidate folder is reused by later attempts with the same number: accept the file only if
+      // it was written in the few minutes before this gate result.
+      const fits = (f, t) => { const m = fs.statSync(f).mtimeMs, at = Date.parse(t.at); return m <= at + 5000 && m >= at - 10 * 60000; };
+      for (const t of tries) { const f = path.join(versionDir(pid, '1.0.0'), `candidate-${t.attempt}`, 'app.mjs'); if (fs.existsSync(f) && fits(f, t)) { code = fs.readFileSync(f, 'utf8'); log('orders.jsonl', { order_id: order.order_id, note: `starting from the previous best app: attempt ${t.attempt + 1}, ${t.passed}/${t.total}, ${t.money_fails} money fails` }); break; } }
+    } catch { /* start from nothing */ }
+    return { mold, cases, asked, code };
+  } catch (e) { log('errors.jsonl', { where: 'reuse', product: pid, error: e.message }); return null; }
+}
+
 // Build, gate and return {code, appFile, gate, cases}. Builder sees rule ids only on failure.
 async function buildAndGate({ order, pid, version, mold, tools, probes, previous, cases, setStage, startedAt = Date.now() }) {
   let feedback = null, last = null;
@@ -56,7 +83,7 @@ async function buildAndGate({ order, pid, version, mold, tools, probes, previous
     setStage('testing', 'evaluate', `gate: ${cases.length} holdout checks on v${version}`);
     let g = await stage(order, pid, 'evaluate', () => gate({ appFile, cases, mold, productId: pid, version, probes }));
     if (!verdict(g)) g = await stage(order, pid, 'referee', () => referee(g, cases, mold, { productId: pid, version }));
-    log('ledger/gate.jsonl', { product: pid, version, attempt, total: g.total, passed: g.passed, money_fails: g.moneyFails, disputed: g.disputed || 0, released: verdict(g), failed: g.results.filter((r) => !r.pass).map((r) => ({ id: r.id, rules: r.rule_ids, problems: r.problems })) });
+    log('ledger/gate.jsonl', { product: pid, version, attempt, total: g.total, passed: g.passed, money_fails: g.moneyFails, money_missed: g.moneyMissed || 0, disputed: g.disputed || 0, released: verdict(g), failed: g.results.filter((r) => !r.pass).map((r) => ({ id: r.id, rules: r.rule_ids, problems: r.problems })) });
     const cur = { code, appFile, gate: g };
     if (verdict(g)) return cur;
     // Keep the best attempt, not the last: fewest money fails, then most passed (rehearsal 9:
@@ -70,11 +97,21 @@ async function buildAndGate({ order, pid, version, mold, tools, probes, previous
 
 export async function runNewGeneric(order, { fw, pid, setStage, REPO_URL, extraRelease = {} }) {
   const startedAt = Date.now();
-  setStage('discovering', 'analyse', 'reading the brief and asking the client\'s people');
   const convo = (rec) => log(`conversations/${pid}.jsonl`, { order_id: order.order_id, run_id: order.run_id, ...rec });
-  const found = await stage(order, pid, 'analyse', () => discoverGeneric(order, fw, { productId: pid, conversationLog: convo }));
-  setStage('building', 'plan', `writing the mold from ${found.asked.length} answers`);
-  const mold = await stage(order, pid, 'plan', () => compileMold(order, found, { productId: pid }));
+  // Operator's retry after a fix (REUSE_BUILD_INPUTS=1): keep this order's mold and checks from the
+  // previous attempt instead of asking the people again (the world allows 60 questions per order).
+  const reuse = process.env.REUSE_BUILD_INPUTS === '1' ? loadPrevious(pid, order) : null;
+  let found, mold;
+  if (reuse) {
+    log('orders.jsonl', { order_id: order.order_id, note: `reusing mold and ${reuse.cases.length} checks from the previous attempt (${reuse.asked.length} answers)` });
+    found = { view: null, people: [], tools: catalog(fw), docs: [], asked: reuse.asked, probes: [] };
+    mold = reuse.mold;
+  } else {
+    setStage('discovering', 'analyse', 'reading the brief and asking the client\'s people');
+    found = await stage(order, pid, 'analyse', () => discoverGeneric(order, fw, { productId: pid, conversationLog: convo }));
+    setStage('building', 'plan', `writing the mold from ${found.asked.length} answers`);
+    mold = await stage(order, pid, 'plan', () => compileMold(order, found, { productId: pid }));
+  }
   mold.version = '1.0.0';
   const version = '1.0.0';
   const home = await openHome(pid, order.request_text);
@@ -84,8 +121,8 @@ export async function runNewGeneric(order, { fw, pid, setStage, REPO_URL, extraR
   const moldSha = commitStage(home, { files: { 'mold.json': mold, [`molds/mold-v${version}.json`]: mold, 'conversations/discovery.json': conversations }, message: `${pid} v${version}: mold from discovery (order ${order.order_id})`, issue, run_id: order.run_id });
 
   setStage('testing', 'evaluate', 'examiner writing holdout checks from the mold');
-  const cases = await stage(order, pid, 'examine', () => writeChecks({ mold, tools: found.tools, probes: found.probes, productId: pid, version }));
-  const built = await buildAndGate({ order, pid, version, mold, tools: found.tools, probes: found.probes, previous: null, cases, setStage, startedAt });
+  const cases = reuse ? reuse.cases : await stage(order, pid, 'examine', () => writeChecks({ mold, tools: found.tools, probes: found.probes, productId: pid, version }));
+  const built = await buildAndGate({ order, pid, version, mold, tools: found.tools, probes: found.probes, previous: reuse?.code || null, cases, setStage, startedAt });
   if (!built?.code) throw new Error('builder produced no loadable app');
   if (built.failedGate) log('errors.jsonl', { where: 'gate', product: pid, version, note: 'released best attempt below the gate threshold', passed: built.gate.passed, total: built.gate.total, money_fails: built.gate.moneyFails });
   if (built.failedGate && built.gate.moneyFails > 0) throw new Error(`v${version} failed ${built.gate.moneyFails} money checks; not released`);

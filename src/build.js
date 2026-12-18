@@ -38,6 +38,7 @@ io (the only way to reach the world):
 
 Rules for the code:
 - Decide in plain code: dates, amounts, limits, caps and fees are arithmetic on record fields, never guesses.
+- An amount for one item (a refund, a credit, an approval for it) is that item's own price from its line in the records (match the item the message names), never the order's total, unless a rule says to use the total. If the item or its price cannot be found in the records, defer to a person and move no money.
 - Read the record first (io.read), then the text (io.signals). Amounts come from records, never from the customer's text.
 - If information needed for a rule is missing, follow the mold (ask, or hand to a person); never assume.
 - When unsure whether a rule applies, take the safer path the mold names (hand to a person, ask, or decline) rather than moving money.

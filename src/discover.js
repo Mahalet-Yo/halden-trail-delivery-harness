@@ -50,7 +50,15 @@ async function readDocs(fw) {
   return docs;
 }
 
-const ASK_SYSTEM = 'You are the discovery lead of a software delivery team meeting a new client. You write questions for named people at the client. Each question covers one topic, is concrete, and asks for exact numbers, thresholds, exceptions, who decides, and what must go to a person. People only answer what they are asked, so ask about edge cases explicitly. Never ask something the request or documents already answer exactly. Reply with JSON only.';
+// Larkspur run 1 (2026-12-18): people answer with one stock fact matched to the question's words,
+// so a long question with three parts got an answer to none of them. One short question, one topic.
+const ASK_SYSTEM = 'You are the discovery lead of a software delivery team meeting a new client. You write questions for named people at the client. Each question is ONE short question (under 20 words) about ONE topic, using the plain words the person would use for it, with no lists, no "and/or" chains and no proposed answers: the people answer one fact per question. Ask for exact numbers, thresholds, exceptions, who decides, and what must go to a person, each as its own question. People only answer what they are asked, so ask about edge cases explicitly. Never ask something the request or documents already answer exactly. Use the persona id exactly as given. Reply with JSON only.';
+// Match a question's persona to a person: exact id, then id or first name without accents.
+const plain = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+function personFor(people, ref) {
+  const r = plain(ref);
+  return people.find((p) => p.id === ref) || people.find((p) => plain(p.id) === r || plain(p.name).split(/[\s·,]+/)[0] === r.split(/[\s·,]+/)[0]) || null;
+}
 
 export async function discoverGeneric(order, fw, { productId, conversationLog }) {
   await fw.init();
@@ -123,7 +131,12 @@ export async function discoverGeneric(order, fw, { productId, conversationLog })
     user: `${JSON.stringify({ ...base, probes, already_asking: suggested.map((s) => s.question) })}\n\nWrite up to ${Math.min(30, MAX_Q - suggested.length - 10)} questions spread across the people by their role, covering: every rule the app must apply with exact numbers and boundaries (is the limit itself included?), what counts as an exception, what goes to a person, approvals (limit, channel, who), money (units, rounding, caps, fees), dates and time zones, each kind of work the app will receive, by its exact event name and fields (including scheduled jobs and events that are not customer messages), replies and their style, statuses, errors/retries/duplicates, and what the client measures. JSON: {"questions":[{"persona_id":"…","question":"…","why":"…"}]}`,
     json: true, maxTokens: 3000, ctx: { stage: 'analyse', product: productId, step: 'questions round 1' },
   });
-  const first = [...suggested, ...(r1?.questions || [])].filter((q) => people.some((p) => p.id === q.persona_id));
+  const toPerson = (qs, step) => {
+    const out = [];
+    for (const q of qs || []) { const p = personFor(people, q.persona_id); if (p) out.push({ ...q, persona_id: p.id }); else log('errors.jsonl', { where: 'discovery', step, note: 'question for an unknown person dropped', persona_id: q.persona_id }); }
+    return out;
+  };
+  const first = [...suggested, ...toPerson(r1?.questions, 'round 1')];
   await pool(first, 4, (x) => ask(x, 1));
 
   // Round 2: follow-ups on what the answers left open.
@@ -131,10 +144,12 @@ export async function discoverGeneric(order, fw, { productId, conversationLog })
   if (room > 0) {
     const r2 = await chat('analyst', {
       system: ASK_SYSTEM,
-      user: `${JSON.stringify({ request: base.request, people: base.people, answers: asked.map((a) => ({ to: a.persona_id, q: a.question, a: a.answer ?? `(no answer: ${a.error})` })) })}\n\nWrite up to ${Math.min(room, 20)} follow-up questions that would change what the app decides: missing numbers, vague answers, two people who disagree (ask the one who owns the topic), exceptions mentioned but not explained, and anything a careful builder would otherwise have to guess. JSON: {"questions":[{"persona_id":"…","question":"…","why":"…"}]}`,
+      user: `${JSON.stringify({ request: base.request, people: base.people, answers: asked.map((a) => ({ to: a.persona_id, q: a.question, a: a.answer ?? `(no answer: ${a.error})` })) })}\n\nWrite up to ${Math.min(room, 20)} follow-up questions that would change what the app decides. First: an answer that does not address its question means the person matched other words in it, so ask that question again, shorter and in different words (one topic only). Then: a person who gave only small talk or a general remark (ask about the exceptions their role owns, one at a time), missing numbers, vague answers, two people who disagree (ask the one who owns the topic), exceptions mentioned but not explained, and anything a careful builder would otherwise have to guess. JSON: {"questions":[{"persona_id":"…","question":"…","why":"…"}]}`,
       json: true, maxTokens: 2500, ctx: { stage: 'analyse', product: productId, step: 'questions round 2' },
     });
-    await pool((r2?.questions || []).filter((q) => people.some((p) => p.id === q.persona_id)), 4, (x) => ask(x, 2));
+    const second = toPerson(r2?.questions, 'round 2');
+    log('ledger/stages.jsonl', { product: productId, stage: 'analyse', step: 'questions round 2', proposed: (r2?.questions || []).length, asked: second.length });
+    await pool(second, 4, (x) => ask(x, 2));
   }
   return { view, people, tools, docs, asked, probes };
 }

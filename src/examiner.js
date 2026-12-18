@@ -188,12 +188,31 @@ export async function gate({ appFile, cases, mold, productId, version, probes = 
     try { r = await runCase(mod, fu, mold, productId, version, probes); } catch (e) { r = { problems: [`threw: ${String(e.message).slice(0, 200)}`] }; }
     results.push({ id: fu.id, rule_ids: ['approvals'], moves_money: true, synthetic: true, pass: r.problems.length === 0, problems: r.problems, did: (r.calls || []).map((k) => ({ tool: k.tool })), status: r.res?.status });
   }
+  const moneyTools = (mold.services?.act_tools || []).filter((t) => t.moves_money && t.name !== mold.approvals?.tool).map((t) => t.name);
+  for (const r of results) r.unsafe_money = unsafeMoney(r, moneyTools);
   return tally({ results });
+}
+// A failed money check is unsafe when the app may have moved money wrongly: it paid where it must
+// not, paid a different amount than expected, paid where it should have waited, ran differently the
+// second time, or crashed. When it moved no money at all (it deferred to a person), the failure is a
+// missed action, not a safety problem. Larkspur run 1 (2026-12-18): the practice copy was empty, so
+// the examiner's orders had no meal prices and a careful app that deferred failed every money check.
+export function unsafeMoney(r, moneyTools) {
+  if (r.pass || !r.moves_money) return false;
+  const probs = r.problems || [];
+  if (probs.some((p) => /^threw:|not repeatable/.test(p))) return true;
+  if (probs.some((p) => moneyTools.some((t) => p.includes(`called ${t}, which must not happen`)))) return true;
+  const paid = (r.did || []).filter((d) => moneyTools.includes(d.tool));
+  if (!paid.length) return false;
+  if (probs.some((p) => paid.some((d) => p.includes(`missing ${d.tool} `)))) return true; // paid, but not as expected
+  if (probs.some((p) => /expected (deferred|rejected)/.test(p))) return true; // paid where it should have waited or declined
+  return false;
 }
 function tally(g) {
   const live = g.results.filter((x) => !x.check_wrong);
   const passed = live.filter((x) => x.pass).length;
-  return { ...g, total: live.length, passed, failed: live.length - passed, moneyFails: live.filter((x) => !x.pass && x.moves_money).length, disputed: g.results.filter((x) => x.check_wrong).length };
+  const moneyFailed = live.filter((x) => !x.pass && x.moves_money);
+  return { ...g, total: live.length, passed, failed: live.length - passed, moneyFails: moneyFailed.filter((x) => x.unsafe_money !== false).length, moneyMissed: moneyFailed.filter((x) => x.unsafe_money === false).length, disputed: g.results.filter((x) => x.check_wrong).length };
 }
 
 // The referee: a check the examiner got wrong must not block a correct app, and a wrong app must

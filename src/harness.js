@@ -182,6 +182,22 @@ export async function submitOrder(args) {
   return { accepted: true, product_id, message: kind === 'change' ? `change accepted for ${product_id}; building v-next beside the live version` : `new product ${product_id}: discovery started` };
 }
 
+// Rebuild a stored new-product order that failed, in the same run (operator's choice, after a fix):
+// RETRY_ORDER=<order_id> at startup. Only while the world access the order came with is still valid.
+export function retryOrder(id) {
+  const order = state.orders[id];
+  if (!order) return log('errors.jsonl', { where: 'retry', order_id: id, error: 'no such order' });
+  // Runs only at startup, so an order still marked building or testing died with the old process.
+  if (order.kind !== 'new_product' || order.state === 'live') return log('errors.jsonl', { where: 'retry', order_id: id, error: `not an unfinished new order (kind ${order.kind}, state ${order.state})` });
+  if (state.products[order.product_id]?.live) return log('errors.jsonl', { where: 'retry', order_id: id, error: 'product already live' });
+  const exp = Date.parse(order.world?.expires_at || '');
+  if (Number.isFinite(exp) && exp - Date.now() < 15 * 60000) return log('errors.jsonl', { where: 'retry', order_id: id, error: `world access expires at ${order.world.expires_at}: too late to rebuild` });
+  order.retries = (order.retries || 0) + 1;
+  log('orders.jsonl', { order_id: id, note: `retry ${order.retries} of a failed order, same run ${order.run_id}` });
+  setStage(order, 'queued', 'analyse', `retry ${order.retries}`);
+  setImmediate(() => runNew(order).catch((e) => { setStage(order, 'failed', order.stage, e.message); log('errors.jsonl', { where: 'order', order_id: id, error: e.stack }); }));
+}
+
 function syntheticBuild(order, kind) {
   // Check contract: no real world to call. Go through the stages with local state only.
   const pid = order.product_id;
