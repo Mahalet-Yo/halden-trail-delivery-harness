@@ -178,7 +178,7 @@ export async function submitOrder(args) {
   const order = { order_id: id, run_id: args.run_id, kind, product_id, client_name: args.client_name, request_text: args.request_text, world: args.world, virtual_now: args.virtual_now, model_gateway: args.model_gateway ? { present: true } : null, state: 'queued', received_at: new Date().toISOString() };
   state.orders[id] = order; save();
   log('orders.jsonl', { order_id: id, kind, product_id, request: args.request_text, virtual_now: args.virtual_now });
-  setImmediate(() => (kind === 'change' ? runChange(order) : runNew(order)).catch((e) => { setStage(order, 'failed', order.stage, e.message); log('errors.jsonl', { where: 'order', order_id: id, error: e.stack }); }));
+  setImmediate(() => (kind === 'change' ? runChange(order) : runNew(order)).catch((e) => orderFailed(order, e)));
   return { accepted: true, product_id, message: kind === 'change' ? `change accepted for ${product_id}; building v-next beside the live version` : `new product ${product_id}: discovery started` };
 }
 
@@ -196,7 +196,23 @@ export function retryOrder(id) {
   order.retries = (order.retries || 0) + 1;
   log('orders.jsonl', { order_id: id, note: `retry ${order.retries} of a failed order, same run ${order.run_id}` });
   setStage(order, 'queued', 'analyse', `retry ${order.retries}`);
-  setImmediate(() => runNew(order).catch((e) => { setStage(order, 'failed', order.stage, e.message); log('errors.jsonl', { where: 'order', order_id: id, error: e.stack }); }));
+  setImmediate(() => runNew(order).catch((e) => orderFailed(order, e)));
+}
+
+// A new order that failed only because the world did not answer (before any build work) is tried
+// again every 2 minutes while there is still time to build. Larkspur run 2: the world's MCP hung
+// for both tokens at the start of the run; the order failed in 30 s and needed a person to restart.
+const WORLD_DOWN = /aborted due to timeout|fetch failed|ECONN|ENOTFOUND|socket hang up|\b50[234]\b|unavailable/i;
+function orderFailed(order, e) {
+  const early = !order.stage || order.stage === 'analyse'; // nothing built yet (run 2 failed before any stage was set)
+  setStage(order, 'failed', order.stage, e.message);
+  log('errors.jsonl', { where: 'order', order_id: order.order_id, error: e.stack });
+  const exp = Date.parse(order.world?.expires_at || '');
+  const worldDown = WORLD_DOWN.test(String(e.message)) && !/model/i.test(String(e.message)) && early;
+  if (order.kind !== 'new_product' || !worldDown || state.products[order.product_id]?.live) return;
+  if (Number.isFinite(exp) && exp - Date.now() < 40 * 60000) return log('orders.jsonl', { order_id: order.order_id, note: 'world still not answering and too little time left to build: no more retries' });
+  log('orders.jsonl', { order_id: order.order_id, note: 'world did not answer; trying the order again in 2 minutes' });
+  setTimeout(() => retryOrder(order.order_id), 120000);
 }
 
 // Rebuild a change order in the same run. If the version it released is live, switch back to the
