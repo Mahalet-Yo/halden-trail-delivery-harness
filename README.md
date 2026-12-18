@@ -41,6 +41,7 @@ On Windows, `start.ps1` loads `.env`, keeps the machine and screen awake, and st
 | `SIMHOURS_BUDGET_USD` | Model calls stop at 90 % of this. Cost is logged as `null` when the service doesn't report it. |
 | `SIMHOURS_GIT_REMOTE` | Where product repos are pushed (`<remote>/<product>.git`, or the remote with `{product}` replaced) |
 | `SIMHOURS_WORKDIR` | Where all working files go (default `data/`) |
+| `OPENROUTER_API_KEY` | The course's OpenRouter key ($3 limit). It is used first when present, with the same Nemotron models pinned per role. Every call's cost comes back from OpenRouter and is logged, and calls stop at 90 % of `MODEL_BUDGET_USD` (default $3). Set `MODEL_PROVIDER=nvidia` to use NVIDIA instead. |
 | `NVIDIA_API_KEY` | Our own runs: NVIDIA's free tier, with the models chosen in [ledger/model-trial.md](ledger/model-trial.md) |
 | `MODEL_ANALYST`, `MODEL_BUILDER`, `MODEL_EXAMINER`, `MODEL_READER` | Override the model for a role |
 | `KILL_SWITCH`, `MODEL_MAX_CALLS`, `GATE_MIN` | Stop all model calls; cap the number of calls; set the minimum pass share for release (default 0.85) |

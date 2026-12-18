@@ -32,6 +32,9 @@ export function source() {
     const style = env.SIMHOURS_MODEL_OPENAI_BASE_URL ? 'openai' : 'anthropic';
     return { from: 'sandbox', base: env.SIMHOURS_MODEL_OPENAI_BASE_URL || env.SIMHOURS_MODEL_ANTHROPIC_BASE_URL, style, key: env.SIMHOURS_MODEL_API_KEY, budget: Number(env.SIMHOURS_BUDGET_USD) || null };
   }
+  // OpenRouter key from the course ($3 limit). Preferred over NVIDIA's free tier because it reports
+  // the cost of every call; MODEL_PROVIDER=nvidia switches back.
+  if (env.OPENROUTER_API_KEY && !env.MODEL_API_KEY && env.MODEL_PROVIDER !== 'nvidia') return { from: 'operator .env (OpenRouter)', base: 'https://openrouter.ai/api/v1', style: 'openai', key: env.OPENROUTER_API_KEY, budget: Number(env.MODEL_BUDGET_USD) || 3 };
   if (env.NVIDIA_API_KEY && !env.MODEL_API_KEY) return { from: 'operator .env (NVIDIA)', base: env.MODEL_BASE_URL || 'https://integrate.api.nvidia.com/v1', style: 'openai', key: env.NVIDIA_API_KEY, budget: Number(env.MODEL_BUDGET_USD) || null };
   if (env.MODEL_API_KEY && env.MODEL_BASE_URL) return { from: 'operator .env', base: env.MODEL_BASE_URL, style: /anthropic/i.test(env.MODEL_BASE_URL) ? 'anthropic' : 'openai', key: env.MODEL_API_KEY, budget: Number(env.MODEL_BUDGET_USD) || null };
   return null;
@@ -46,8 +49,15 @@ export function modelFor(role) {
   if (gateway?.models?.[role] || gateway?.models?.default) return gateway.models[role] || gateway.models.default;
   // NVIDIA defaults, picked by a timed trial on 2026-12-16 (ledger/model-trial.md): fast and valid JSON.
   if (/nvidia/i.test(source()?.base || '')) return { analyst: 'nvidia/nemotron-3-ultra-550b-a55b', builder: 'nvidia/nemotron-3-ultra-550b-a55b', examiner: 'nvidia/nemotron-3.5-super-vl-120b-a12b', reader: 'nvidia/nemotron-3.5-lightning-30b-a3b' }[role];
+  // The same Nemotron models on OpenRouter. Pinned: auto-pick would choose the "strongest" model there
+  // (Opus or GPT-5.5, about $2-3 per build), which would spend the whole $3 key on one build.
+  if (/openrouter/i.test(source()?.base || '')) return OPENROUTER_MODELS[role];
   return autoPicked?.[role] || null;
 }
+const OPENROUTER_MODELS = { analyst: 'nvidia/nemotron-3-ultra-550b-a55b', builder: 'nvidia/nemotron-3-ultra-550b-a55b', examiner: 'nvidia/nemotron-3.5-super-vl', reader: 'nvidia/nemotron-3.5-lightning' };
+// OpenRouter's published prices for those models ($ per million tokens in, out), read 2026-12-18.
+// Used only if a call's response carries no cost, so the budget still counts every call.
+const OPENROUTER_PRICES = { 'nvidia/nemotron-3-ultra-550b-a55b': [0.30, 1.20], 'nvidia/nemotron-3.5-super-vl': [0.15, 0.47], 'nvidia/nemotron-3.5-lightning': [0.03, 0.15] };
 
 // When nobody names models (the sandbox's gateway), read the service's model list once and
 // pick per role: the strongest for analyst and builder, a different family for the examiner,
@@ -85,7 +95,8 @@ export async function autoModels() {
 // Price per million tokens, only when known (MODEL_PRICES='{"model":[in,out]}'). Unknown cost is
 // recorded as null, never guessed: RESULTS.md may only state figures that the ledger backs.
 function priceOf(model) {
-  try { const p = JSON.parse(process.env.MODEL_PRICES || '{}')[model]; return Array.isArray(p) ? p : null; } catch { return null; }
+  try { const p = JSON.parse(process.env.MODEL_PRICES || '{}')[model]; if (Array.isArray(p)) return p; } catch { /* fall through */ }
+  return /openrouter/i.test(source()?.base || '') ? OPENROUTER_PRICES[model] || null : null;
 }
 
 function spend() { return (state.modelSpend ||= { usd: 0, calls: 0, tokens_in: 0, tokens_out: 0, unknown_cost_calls: 0 }); }
@@ -138,8 +149,8 @@ export async function chat(role, { system = '', user, json = false, maxTokens = 
   // and the checks; for reading a message or listing questions it only costs time and tokens.
   // The examiner stays without: rehearsal 4 showed it reasons until the cap on every call (20/20 at 11000 tokens).
   const thinking = think ?? (role === 'builder' || ctx.stage === 'plan');
-  const nvidia = /nvidia/i.test(src.base);
-  const budgetTokens = nvidia && thinking ? maxTokens + Number(process.env.MODEL_THINK_TOKENS || 6000) : maxTokens;
+  const nvidia = /nvidia/i.test(src.base), openrouter = /openrouter/i.test(src.base);
+  const budgetTokens = (nvidia || openrouter) && thinking ? maxTokens + Number(process.env.MODEL_THINK_TOKENS || 6000) : maxTokens;
   timeoutMs ||= Math.max(90000, budgetTokens * 45);
   const base = src.base.replace(/\/+$/, '');
   const msgs = [{ role: 'user', content: user }];
@@ -181,7 +192,7 @@ export async function chat(role, { system = '', user, json = false, maxTokens = 
       } else {
         // Streamed: Node's fetch gives up when no headers arrive within 300 s, and a long non-streamed
         // answer sends none until it is done (rehearsal 10: two builder calls failed at exactly 300 s).
-        res = await fetch(`${base}/chat/completions`, { method: 'POST', signal: hard.signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${src.key}`, accept: 'text/event-stream' }, body: JSON.stringify({ model, max_tokens: budgetTokens, temperature, stream: true, stream_options: { include_usage: true }, ...(nvidia ? { chat_template_kwargs: { thinking, enable_thinking: thinking } } : {}), messages: [...(system ? [{ role: 'system', content: system }] : []), ...msgs] }) });
+        res = await fetch(`${base}/chat/completions`, { method: 'POST', signal: hard.signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${src.key}`, accept: 'text/event-stream' }, body: JSON.stringify({ model, max_tokens: budgetTokens, temperature, stream: true, stream_options: { include_usage: true }, ...(nvidia ? { chat_template_kwargs: { thinking, enable_thinking: thinking } } : {}), ...(openrouter ? { reasoning: { enabled: thinking, exclude: true }, usage: { include: true } } : {}), messages: [...(system ? [{ role: 'system', content: system }] : []), ...msgs] }) });
         status = res.status;
         if (!res.ok) { const b = await res.text().catch(() => ''); throw Object.assign(new Error(`model HTTP ${res.status}: ${b.slice(0, 300)}`), { status: res.status }); }
         if (!/event-stream/i.test(res.headers.get('content-type') || '')) {

@@ -73,7 +73,7 @@ There are four roles: analyst, builder, examiner and reader. The examiner is del
 2. `SIMHOURS_MODEL_*`, if a sandbox provides models;
 3. the operator's `.env`.
 
-When no model names are given, the harness reads the service's model list and picks per role. It takes the strongest for analyst and builder, a different family for the examiner where one exists, and the smallest for the reader. The pick is logged. Reasoning is on only for the builder, the mold (plan stage) and the referee. The examiner runs without it: with reasoning on, its answers were cut off at 11k–18k tokens. Reading a message and listing questions also run without it. That trade-off is measured in `ledger/model-trial.md`.
+On the course's OpenRouter key ($3 limit), the Nemotron models tested in rehearsal 13 are pinned per role, with no automatic pick: there, the "strongest" model would be Opus or GPT-5.5, at about $2–3 per build, so one build would spend the whole key. Rehearsal 13's tokens (146k in, 74k out) price at roughly $0.10–0.20 per run on the pinned models. OpenRouter reports each call's cost, so the ledger records spend instead of `null`. When no model names are given anywhere else, the harness reads the service's model list and picks per role. It takes the strongest for analyst and builder, a different family for the examiner where one exists, and the smallest for the reader. The pick is logged. Reasoning is on only for the builder, the mold (plan stage) and the referee. The examiner runs without it: with reasoning on, its answers were cut off at 11k–18k tokens. Reading a message and listing questions also run without it. That trade-off is measured in `ledger/model-trial.md`.
 
 ## Hosting and the container image
 

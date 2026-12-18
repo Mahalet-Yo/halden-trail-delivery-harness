@@ -125,8 +125,8 @@ http.createServer(async (req, res) => {
 
 // ---- driver ----
 const envFile = Object.fromEntries((fs.existsSync('.env') ? fs.readFileSync('.env', 'utf8') : '').split(/\r?\n/).map((l) => l.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/)).filter(Boolean).map((m) => [m[1], m[2].replace(/^["']|["']$/g, '')]));
-const modelEnv = Object.fromEntries(Object.entries(envFile).filter(([k]) => /^(NVIDIA_API_KEY|MODEL_)/.test(k)));
-if (!modelEnv.NVIDIA_API_KEY && !modelEnv.MODEL_API_KEY && !process.env.NVIDIA_API_KEY) { console.log('No model key in .env: this rehearsal needs one.'); process.exit(2); }
+const modelEnv = Object.fromEntries(Object.entries(envFile).filter(([k]) => /^(NVIDIA_API_KEY|OPENROUTER_API_KEY|MODEL_)/.test(k)));
+if (!modelEnv.NVIDIA_API_KEY && !modelEnv.OPENROUTER_API_KEY && !modelEnv.MODEL_API_KEY && !process.env.NVIDIA_API_KEY) { console.log('No model key in .env: this rehearsal needs one.'); process.exit(2); }
 const DATA = 'data-lib';
 fs.rmSync(DATA, { recursive: true, force: true });
 const door = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, ...modelEnv, PORT: DOOR_PORT, SIMHOURS_SIGNING_SECRET: SECRET, SIMHOURS_SECRET: '', SIMHOURS_RELAY_KEY: '', DATA_DIR: DATA, REPO_URL: 'https://example.invalid/repo', ALLOW_HTTP_WORLD: '1', APPROVAL_POLL_MS: '2000' }, stdio: ['ignore', 'inherit', 'inherit'] });
