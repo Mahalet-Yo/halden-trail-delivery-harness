@@ -19,7 +19,7 @@ Product commit ids are listed only where a log file records them.
 | streaming | `5813f4e` | 2026-12-17 10:59 | Model answers streamed; Node's fetch gave up after 300 s without headers |
 | approval follow-ups | `b9df29c`, `6893a39` | 2026-12-17 11:38, 11:58 | Follow-up checks on real approval requests; `io.resume` |
 | rehearsal 13 | `247c65c` | 2026-12-17 12:14 | Evidence for 24 / 24 on an unseen client |
-| final | pending | | The commit that runs on Friday is recorded here after the run |
+| final | pending | | The commit that served the marked Larkspur Pantry run is recorded here after the run |
 
 The full list is in `git log`. Each commit message names the problem it fixed.
 
@@ -43,6 +43,6 @@ From [ledger/rehearsals/r13/product-repo-log.txt](ledger/rehearsals/r13/product-
 | 1.0.0 (order L1) | `7430c6a` | `4c01e49` | 17 / 18, 0 money failures | `5118aba` (#1) |
 | 2.0.0 (change L2) | `1d01a57` | `46f1f51` | 12 / 13, 0 money failures | `61c211f` (#2) |
 
-### Friday final
+### Week 2 final: Larkspur Pantry
 
 Pending. The product versions, commit ids and `repo_url` will be added here after the run.

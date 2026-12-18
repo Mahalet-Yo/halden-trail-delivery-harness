@@ -18,9 +18,10 @@ The first version of that message reported End to end as 0 of 5 (Mark 52.33 %). 
 
 The interview feedback asked for "the reasoning behind one specific workflow decision and how it serves the brief". [DESIGN.md](../DESIGN.md) opens with that decision.
 
-## Week 2 final
+## Week 2 final: Larkspur Pantry
+
+Submitted like the interim: one run is marked as the submission.
 
 | Run | When (UTC) | Score reported | Our log of the run |
 |---|---|---|---|
-| Friday run 1 | 2026-12-18 | pending | pending |
-| Friday run 2 | 2026-12-18 | pending | pending |
+| Run 1 | | pending | pending |

@@ -25,7 +25,7 @@ The gaps we know about come after the claims. None of them is hidden in any othe
 | 11 | The model calls cost us nothing we can report, because the free tier returns no cost. We record `null` and never estimate a figure. | Logged | [ledger/rehearsals/r13/models.jsonl](ledger/rehearsals/r13/models.jsonl) |
 | 12 | The refund-desk regression (`npm run sim`) passes on the current code. | Re-runnable | run `npm run sim`; it prints `ALL PASSED` |
 | 13 | The optional container image runs without credentials and refuses unsigned webhooks. | Logged | [ledger/sandbox-check.md](ledger/sandbox-check.md) (image built from `302de38`), [Dockerfile](Dockerfile), [.dockerignore](.dockerignore) |
-| 14 | Friday run results | Pending | to be filled in [RESULTS.md](RESULTS.md) §1 and [ledger/simhours-scores.md](ledger/simhours-scores.md) |
+| 14 | Larkspur Pantry run results (the marked run) | Pending | to be filled in [RESULTS.md](RESULTS.md) §1 and [ledger/simhours-scores.md](ledger/simhours-scores.md) |
 
 ## Known gaps
 

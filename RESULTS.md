@@ -2,9 +2,9 @@
 
 Every figure here links to the file it comes from. Figures from Sim Hours are labelled as such; every other figure comes from our own logs. Rehearsal figures come from worlds we built ourselves, and they are labelled as rehearsals, not client results. Gaps are listed in [CLAIMS.md](CLAIMS.md).
 
-## 1. Friday final runs (Sim Hours)
+## 1. Week 2 final: Larkspur Pantry (Sim Hours)
 
-Pending. This section is filled in from the run's logs after Friday 2026-12-18. The scores go in [ledger/simhours-scores.md](ledger/simhours-scores.md).
+Pending. The final is submitted the same way as the interim: the harness runs the Larkspur Pantry scenario in Sim Hours, hosted from our machine over Relay, and one run is marked as the submission. This section is filled in from that run's logs, and says which run was marked. The scores go in [ledger/simhours-scores.md](ledger/simhours-scores.md).
 
 ## 2. Week 2 interim: Halden Trail refund desk (Sim Hours)
 
