@@ -34,7 +34,14 @@ export function source() {
   }
   // OpenRouter key from the course ($3 limit). Preferred over NVIDIA's free tier because it reports
   // the cost of every call; MODEL_PROVIDER=nvidia switches back.
-  if (env.OPENROUTER_API_KEY && !env.MODEL_API_KEY && env.MODEL_PROVIDER !== 'nvidia') return { from: 'operator .env (OpenRouter)', base: 'https://openrouter.ai/api/v1', style: 'openai', key: env.OPENROUTER_API_KEY, budget: Number(env.MODEL_BUDGET_USD) || 3 };
+  if (env.OPENROUTER_API_KEY && !env.MODEL_API_KEY && env.MODEL_PROVIDER !== 'nvidia') {
+    const budget = Number(env.MODEL_BUDGET_USD) || 3;
+    // When the OpenRouter key is spent (our 90% cap, or the service refusing for credit), go on with
+    // the NVIDIA key instead of stopping mid-run: the same Nemotron models, free tier.
+    const spent = state.modelFallback || spend().usd >= budget * 0.9;
+    if (!(env.NVIDIA_API_KEY && spent)) return { from: 'operator .env (OpenRouter)', base: 'https://openrouter.ai/api/v1', style: 'openai', key: env.OPENROUTER_API_KEY, budget };
+    if (!state.modelFallback) { state.modelFallback = { at: new Date().toISOString(), why: `OpenRouter spend $${spend().usd.toFixed(4)} reached 90% of $${budget}` }; save(); log('ledger/models.jsonl', { event: 'provider switch', to: 'NVIDIA', ...state.modelFallback }); }
+  }
   if (env.NVIDIA_API_KEY && !env.MODEL_API_KEY) return { from: 'operator .env (NVIDIA)', base: env.MODEL_BASE_URL || 'https://integrate.api.nvidia.com/v1', style: 'openai', key: env.NVIDIA_API_KEY, budget: Number(env.MODEL_BUDGET_USD) || null };
   if (env.MODEL_API_KEY && env.MODEL_BASE_URL) return { from: 'operator .env', base: env.MODEL_BASE_URL, style: /anthropic/i.test(env.MODEL_BASE_URL) ? 'anthropic' : 'openai', key: env.MODEL_API_KEY, budget: Number(env.MODEL_BUDGET_USD) || null };
   return null;
@@ -134,6 +141,7 @@ export function extractJson(text) {
 
 // chat(role, {system, user, json, maxTokens, ctx}) -> text, or a parsed object when json is true.
 export async function chat(role, { system = '', user, json = false, maxTokens = 2000, temperature = 0, ctx = {}, timeoutMs = null, retries = 3, think = null } = {}) {
+  const callArgs = arguments[1];
   const src = source();
   if (!src) throw new BudgetError('no model configured (set MODEL_BASE_URL and MODEL_API_KEY, or run with a model_gateway)');
   let model = modelFor(role);
@@ -238,6 +246,12 @@ export async function chat(role, { system = '', user, json = false, maxTokens = 
     } catch (e) {
       if (e instanceof BudgetError) throw e;
       log('ledger/models.jsonl', { role, model, from: src.from, ms: Date.now() - t0, ok: false, status, error: String(e.message).slice(0, 300), ...ctx });
+      // OpenRouter out of credit (402, or a key-limit refusal): switch to NVIDIA and ask again there.
+      if (openrouter && process.env.NVIDIA_API_KEY && !state.modelFallback && (status === 402 || (status === 403 && /credit|limit|insufficient|quota/i.test(e.message)))) {
+        state.modelFallback = { at: new Date().toISOString(), why: `OpenRouter refused: HTTP ${status}` }; save();
+        log('ledger/models.jsonl', { event: 'provider switch', to: 'NVIDIA', ...state.modelFallback });
+        return chat(role, callArgs); // the finally below frees this call's slot before the new call needs one
+      }
       // A stream cut off mid-answer ("terminated", "other side closed") is retried too: rehearsal
       // 2026-12-18 lost a whole change order to one dropped NVIDIA connection.
       const transient = status === 429 || status >= 500 || e.name === 'TimeoutError' || /fetch failed|ECONN|socket|terminated|other side closed|UND_ERR|premature close/i.test(e.message);

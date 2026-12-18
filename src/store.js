@@ -25,7 +25,9 @@ export function startRun(run_id) {
     fs.mkdirSync(dir, { recursive: true });
     try { fs.writeFileSync(path.join(dir, `state-${prev}.json`), JSON.stringify(state, null, 1)); } catch { /* archive is best effort */ }
   }
-  const keep = { publicBase: state.publicBase };
+  // Model spend belongs to the key, not the run: a new run must not forget what the key already spent
+  // (the OpenRouter key is $3 in total; run 1 spent $1.53 of it).
+  const keep = { publicBase: state.publicBase, ...(state.modelSpend ? { modelSpend: state.modelSpend } : {}), ...(state.modelFallback ? { modelFallback: state.modelFallback } : {}) };
   for (const k of Object.keys(state)) delete state[k];
   for (const k of ['orders', 'products', 'deliveries', 'tickets', 'approvals', 'approvalKeys', 'events', 'actions', 'webhooks']) state[k] = {};
   Object.assign(state, keep, { run_id, run_started_at: new Date().toISOString() });
