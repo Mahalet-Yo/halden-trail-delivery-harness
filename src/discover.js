@@ -7,6 +7,7 @@
 // Every question and answer is logged to conversations/<product>.jsonl.
 import { chat, available } from './llm.js';
 import { log } from './store.js';
+import { observedProbes } from './shapes.js';
 
 // A tool changes something if any word of its name is a write verb (bookings_get reads; book_room writes).
 const WRITE_VERBS = new Set('create update set post send reply refund credit pay charge cancel delete issue approve request book assign close mark report reset exchange replace label note ask submit add remove put patch write grant revoke transfer schedule notify'.split(' '));
@@ -125,6 +126,16 @@ export async function discoverGeneric(order, fw, { productId, conversationLog })
     }
   }
 
+  // Recorded real shapes for read tools the practice copy could not show (empty copy, unknown ids).
+  // A useless probe (not found, empty) is replaced, not kept beside the real shape.
+  const readNames = Object.values(fw.tools || {}).map((t) => t.name).filter((n) => !isWriteTool(n) && !/^(view|ask_person)$/.test(n));
+  const seen = observedProbes(readNames, probes);
+  if (seen.length) {
+    const replaced = new Set(seen.map((p) => p.tool));
+    probes = [...probes.filter((p) => !replaced.has(p.tool)), ...seen];
+    log('ledger/stages.jsonl', { product: productId, stage: 'analyse', step: 'probes', note: 'added recorded shapes', tools: [...replaced] });
+  }
+
   // Round 1: targeted questions.
   const r1 = await chat('analyst', {
     system: ASK_SYSTEM,
@@ -142,9 +153,11 @@ export async function discoverGeneric(order, fw, { productId, conversationLog })
   // Round 2: follow-ups on what the answers left open.
   const room = MAX_Q - asked.length - 2;
   if (room > 0) {
+    const gaps = discoveryGaps(people, asked, probes, docs);
+    log('ledger/stages.jsonl', { product: productId, stage: 'analyse', step: 'discovery gaps', thin_people: gaps.thin_people.map((p) => p.id), unexplained_fields: gaps.unexplained_fields });
     const r2 = await chat('analyst', {
       system: ASK_SYSTEM,
-      user: `${JSON.stringify({ request: base.request, people: base.people, answers: asked.map((a) => ({ to: a.persona_id, q: a.question, a: a.answer ?? `(no answer: ${a.error})` })) })}\n\nWrite up to ${Math.min(room, 20)} follow-up questions that would change what the app decides. First: an answer that does not address its question means the person matched other words in it, so ask that question again, shorter and in different words (one topic only). Then: a person who gave only small talk or a general remark (ask about the exceptions their role owns, one at a time), missing numbers, vague answers, two people who disagree (ask the one who owns the topic), exceptions mentioned but not explained, and anything a careful builder would otherwise have to guess. JSON: {"questions":[{"persona_id":"…","question":"…","why":"…"}]}`,
+      user: `${JSON.stringify({ request: base.request, people: base.people, answers: asked.map((a) => ({ to: a.persona_id, q: a.question, a: a.answer ?? `(no answer: ${a.error})` })), ...gaps })}\n\nFirst, the gaps above (they are where hidden requirements usually are): for each person in "thin_people", ask 3 or 4 questions about the specific cases their role handles, using the words of their role ("what is different for <their customers or area>", "what must never happen for them", "when do they need a person"); for each field in "unexplained_fields", ask the person who owns that area what the app must do differently when the field is set or true. Then write up to ${Math.min(room, 20)} follow-up questions in total that would change what the app decides. First: an answer that does not address its question means the person matched other words in it, so ask that question again, shorter and in different words (one topic only). Then: a person who gave only small talk or a general remark (ask about the exceptions their role owns, one at a time), missing numbers, vague answers, two people who disagree (ask the one who owns the topic), exceptions mentioned but not explained, and anything a careful builder would otherwise have to guess. JSON: {"questions":[{"persona_id":"…","question":"…","why":"…"}]}`,
       json: true, maxTokens: 2500, ctx: { stage: 'analyse', product: productId, step: 'questions round 2' },
     });
     const second = toPerson(r2?.questions, 'round 2');
@@ -152,6 +165,39 @@ export async function discoverGeneric(order, fw, { productId, conversationLog })
     await pool(second, 4, (x) => ask(x, 2));
   }
   return { view, people, tools, docs, asked, probes };
+}
+
+// Where discovery is thin. Larkspur run 1 surfaced 4 of 7 hidden requirements: 47 questions got 14
+// distinct answers, the office-customers owner only ever said "what would you like to know?", and the
+// order records carried final_sale and gift_card flags that no question or rule mentioned.
+export function discoveryGaps(people, asked, probes, docs = []) {
+  const norm = (s) => plain(String(s ?? '')).replace(/[_-]+/g, ' ');
+  const byPerson = new Map(people.map((p) => [p.id, new Set()]));
+  for (const a of asked) {
+    let ans = String(a.answer ?? '');
+    try { const j = JSON.parse(ans); ans = String(j?.reply ?? j?.answer ?? ans); } catch { /* plain text */ }
+    // A timed remark ("At 09:00: subscriptions grew…") is small talk, and a greeting or an offer to
+    // help is not an answer either.
+    if (!ans || /^\s*at \d{1,2}:\d{2}\b/i.test(ans) || /what would you like to know|ask me about|happy to help|how can i help/i.test(ans) && ans.length < 160) continue;
+    byPerson.get(a.persona_id)?.add(ans.slice(0, 80));
+  }
+  const thin_people = people.filter((p) => (byPerson.get(p.id)?.size || 0) <= 1).map((p) => ({ id: p.id, role: p.role, about: p.about }));
+  // Flag-like fields in real records (booleans, or names like final_sale, gift_card, is_x, has_x) that
+  // nothing anyone said or wrote explains.
+  const said = norm([...asked.map((a) => `${a.question} ${a.answer ?? ''}`), ...docs.map((d) => d.body)].join(' '));
+  const fields = new Set();
+  const walk = (v, depth = 0) => {
+    if (depth > 6 || v == null) return;
+    if (Array.isArray(v)) return v.slice(0, 3).forEach((x) => walk(x, depth + 1));
+    if (typeof v !== 'object') return;
+    for (const [k, x] of Object.entries(v)) {
+      if (typeof x === 'boolean' || /^(is|has|can)_|_(sale|card|flag|only|hold|blocked|vip|exempt)$/i.test(k)) fields.add(k);
+      walk(x, depth + 1);
+    }
+  };
+  for (const p of probes || []) { try { walk(typeof p.out === 'string' ? JSON.parse(p.out) : p.out); } catch { /* cut-off sample */ } }
+  const unexplained_fields = [...fields].filter((f) => !said.includes(norm(f)));
+  return { thin_people, unexplained_fields };
 }
 
 const MOLD_SCHEMA = `{

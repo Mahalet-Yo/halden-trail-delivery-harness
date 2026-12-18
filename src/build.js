@@ -46,6 +46,10 @@ Rules for the code:
 - Every customer reply and summary names the rule ids it rests on. Follow mold.replies for style and signature.
 - Round money to 2 decimals in major units, or whole numbers in cents, as mold.money says.
 - Read results may be a bare array or an object wrapping one ({bookings:[…]}, {items:[…]}); normalise before iterating, and treat a missing field as missing, not zero.
+- Read fields where DATA SHAPES show them: a probe marked "observed" is a real response from this world. If a record is
+  wrapped ({order:{…}}), the runtime also copies its fields to the top level, so result.order.lines and result.lines both work.
+- Every id an action needs (subscription_id, order_id, …) must come from a record or the payload. Look for it in the
+  DATA SHAPES (ticket, order, customer, search results); if it is in none of them, defer to a person: never call with it missing.
 - Payload field names may differ slightly from the mold (member_id vs memberId, days vs days_booked); accept the obvious variants.
 - Ask for approval ONLY with io.requestApproval, never io.act on the approval tool. onApproval must not return "rejected" for a
   missing field: io.approval.resume holds what you passed (plus the original payload fields if you forgot).

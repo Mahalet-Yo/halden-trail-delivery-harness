@@ -19,10 +19,12 @@ const MAX_BUILDS = Number(process.env.MAX_BUILD_ATTEMPTS || 3);
 // Larkspur run 1: 8 attempts took only 7 minutes (about 35 s each), far inside the 75-minute window.
 const MAX_BUILDS_TIMED = Number(process.env.MAX_BUILD_ATTEMPTS_TIMED || 16);
 const BUILD_DEADLINE_MIN = Number(process.env.BUILD_DEADLINE_MIN || 75);
+// Releasable below the threshold only with no unsafe money failure AND at least one passed check:
+// Larkspur change 1 released a v2 that passed 0/15 (its mold allowed no tools, so it moved no money).
+export function releasable(g) { return !!g && g.moneyFails === 0 && g.passed > 0; }
 export function keepBuilding(attempt, best, startedAt, now = Date.now()) {
   if (attempt < MAX_BUILDS) return true;
-  const releasable = best && best.gate.moneyFails === 0;
-  return !releasable && attempt < MAX_BUILDS_TIMED && (now - startedAt) / 60000 < BUILD_DEADLINE_MIN;
+  return !releasable(best?.gate) && attempt < MAX_BUILDS_TIMED && (now - startedAt) / 60000 < BUILD_DEADLINE_MIN;
 }
 
 function ledger(e) { log('ledger/stages.jsonl', e); }
@@ -125,7 +127,7 @@ export async function runNewGeneric(order, { fw, pid, setStage, REPO_URL, extraR
   const built = await buildAndGate({ order, pid, version, mold, tools: found.tools, probes: found.probes, previous: reuse?.code || null, cases, setStage, startedAt });
   if (!built?.code) throw new Error('builder produced no loadable app');
   if (built.failedGate) log('errors.jsonl', { where: 'gate', product: pid, version, note: 'released best attempt below the gate threshold', passed: built.gate.passed, total: built.gate.total, money_fails: built.gate.moneyFails });
-  if (built.failedGate && built.gate.moneyFails > 0) throw new Error(`v${version} failed ${built.gate.moneyFails} money checks; not released`);
+  if (built.failedGate && !releasable(built.gate)) throw new Error(`v${version} below the gate (${built.gate.passed}/${built.gate.total}, ${built.gate.moneyFails} money fails); not released`);
 
   const live = writeAppFile(versionDir(pid, version), built.code);
   const sha = commitStage(home, { files: { 'app/app.mjs': built.code, 'README.md': readme(pid, mold, version, built.gate, REPO_URL) }, message: `${pid} v${version}: app from mold (gate ${built.gate.passed}/${built.gate.total})`, issue, run_id: order.run_id });
@@ -158,6 +160,15 @@ export async function runChangeGeneric(order, { fw, product, setStage, REPO_URL 
   }));
   const tools = catalog(fw.tools ? fw : (await fw.init(), fw));
   const mold = normaliseMold(upd, tools, pid, { client_name: old.mold.client, request_text: old.mold.request });
+  // The model's updated mold can drop the tool lists (Larkspur change 1: services came back empty, so
+  // every read was refused). Keep the live mold's tools; the change may add to them, not remove them.
+  const prev = old.mold.services || {}, next = mold.services || (mold.services = {});
+  const reads = new Set([...(prev.read_tools || []), ...(next.read_tools || [])]);
+  next.read_tools = [...reads];
+  const acts = new Map((prev.act_tools || []).map((t) => [t.name, t]));
+  for (const t of next.act_tools || []) if (t?.name) acts.set(t.name, { ...acts.get(t.name), ...t });
+  next.act_tools = [...acts.values()];
+  if (!mold.approvals?.tool && old.mold.approvals) mold.approvals = { ...old.mold.approvals, ...(mold.approvals || {}) };
   mold.version = version;
   mold.previous_version = product.live;
   const changed = new Set(mold.changed_rules || []);
@@ -174,7 +185,7 @@ export async function runChangeGeneric(order, { fw, product, setStage, REPO_URL 
   const cases = [...oldCases, ...fresh];
   const code0 = fs.readFileSync(old.appFile, 'utf8');
   const built = await buildAndGate({ order, pid, version, mold, tools, probes: product.probes || [], previous: code0, cases, setStage });
-  if (!built?.code || (built.failedGate && built.gate.moneyFails > 0)) throw new Error(`v${version} did not pass the gate; v${product.live} keeps serving`);
+  if (!built?.code || (built.failedGate && !releasable(built.gate))) throw new Error(`v${version} did not pass the gate; v${product.live} keeps serving`);
   // Blue-green: the new version is loaded beside the live one, then traffic switches.
   const live = writeAppFile(versionDir(pid, version), built.code);
   await loadApp(live);

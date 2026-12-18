@@ -1,6 +1,7 @@
 // Minimal MCP client over Streamable HTTP (JSON or SSE responses), no dependencies.
 // Used to call the Sim Hours world's tools with the factory or app token.
 import { log } from './store.js';
+import { recordShape } from './shapes.js';
 
 const TRANSIENT = /\b(503|502|504|429|unavailable|temporar|timeout|timed out|ECONNRESET|ECONNREFUSED|fetch failed|socket hang up|try again|overloaded)\b/i;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -98,7 +99,7 @@ export class McpClient {
           const e = new Error(`${name} error: ${JSON.stringify(out).slice(0, 300)}`);
           e.status = Number(out.status) || undefined; e.toolError = !(e.status >= 500); e.text = JSON.stringify(out); throw e;
         }
-        if (!this.quiet) log('world.jsonl', { label: this.label, tool: name, args: shaped, ms: Date.now() - t0, ok: true, out });
+        if (!this.quiet) { log('world.jsonl', { label: this.label, tool: name, args: shaped, ms: Date.now() - t0, ok: true, out }); recordShape(this.label, name, shaped, out); }
         return out;
       } catch (e) {
         log(this.quiet ? 'relay.jsonl' : 'world.jsonl', { label: this.label, tool: name, ms: Date.now() - t0, ok: false, error: String(e.message || e), ...(this.quiet ? {} : { args }) });

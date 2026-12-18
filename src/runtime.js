@@ -72,9 +72,9 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
         const table = Array.isArray(f) && f.length && f.every((x) => x && typeof x === 'object' && 'then' in x);
         const v = typeof f === 'function' ? f(args) : table ? (f.find((x) => matches(x.when, args))?.then ?? null) : f;
         if (v && v.__error) throw Object.assign(new Error(v.__error), { toolError: true });
-        return v === undefined ? null : JSON.parse(JSON.stringify(v));
+        return v === undefined ? null : shapeResult(tool, JSON.parse(JSON.stringify(v)));
       }
-      return world.call(tool, args);
+      return shapeResult(tool, await world.call(tool, args));
     },
 
     async act(tool, args = {}, opts = {}) {
@@ -87,6 +87,10 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
       }
       const spec = actTools.get(tool);
       if (!spec) throw new SafetyError(`action ${tool} not allowed by the mold`);
+      // A missing id is a bug in the app, not something to send (Larkspur run 1: subscription_swap
+      // went out with no subscription_id on every meal swap).
+      const missing = Object.entries(args).filter(([k, v]) => /(^|_)id$/.test(k) && (v === undefined || v === null || v === '')).map(([k]) => k);
+      if (missing.length) throw new SafetyError(`${tool}: missing ${missing.join(', ')}`);
       if (state.killed) throw new SafetyError('kill switch on: no actions');
       if (spec.moves_money && spec.amount_field) {
         const amt = toMajor(args[spec.amount_field], spec.unit);
@@ -149,6 +153,38 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
     daysBetween(a, b) { const x = io.date(a), y = io.date(b); if (!x || !y) return null; return Math.round((Date.parse(y + 'T00:00:00Z') - Date.parse(x + 'T00:00:00Z')) / 86400000); },
   };
   return io;
+}
+
+// World results often wrap the record: orders_get gives {order: {delivered_at, ...}}. Apps (and the
+// examiner's fixtures) tend to read fields straight off the result, so the record's fields are also
+// copied onto the top level; the wrapper key stays, so both ways of reading work.
+// Larkspur run 1: every complaint read order.delivered_at, got undefined, and was refused as late
+// (outcome correctness 3 of 42).
+const WEEKDAYS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
+const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+export function shapeResult(tool, v) {
+  if (!isObj(v)) return v;
+  const words = String(tool).toLowerCase().split('_').map((w) => w.replace(/(ies)$/, 'y').replace(/s$/, ''));
+  const out = { ...v };
+  for (const [k, inner] of Object.entries(v)) {
+    const key = k.toLowerCase().replace(/s$/, '');
+    if (isObj(inner) && words.includes(key) && !isDayMap(inner)) for (const [ik, iv] of Object.entries(inner)) if (!(ik in out)) out[ik] = iv;
+    // A map of weekday -> "day HH:MM" (kitchen_get_cutoffs) also becomes a list apps can .find() on,
+    // and keeps its day keys: cutoffs.thu and cutoffs.find(c => c.delivery_day === 'Thursday') both work.
+    if (isDayMap(inner)) out[k] = dayList(inner);
+  }
+  return out;
+}
+function isDayMap(o) { const ks = isObj(o) ? Object.keys(o) : []; return ks.length > 0 && ks.every((k) => WEEKDAYS[k.toLowerCase().slice(0, 3)]); }
+function dayList(o) {
+  const list = Object.entries(o).map(([d, val]) => {
+    const day = WEEKDAYS[d.toLowerCase().slice(0, 3)];
+    const m = String(val ?? '').match(/^\s*([a-z]{3})[a-z]*\s+(\d{1,2}:\d{2})/i);
+    const cday = m ? WEEKDAYS[m[1].toLowerCase()] : null;
+    return { day: d, delivery_day: day, delivery_day_short: d, cutoff: val, cutoff_day: cday, cutoff_day_short: m ? m[1].toLowerCase() : null, cutoff_time: m ? m[2] : null };
+  });
+  for (const [d, val] of Object.entries(o)) Object.defineProperty(list, d, { value: val, enumerable: false });
+  return list;
 }
 
 function matches(when, args) {

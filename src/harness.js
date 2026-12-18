@@ -188,6 +188,7 @@ export function retryOrder(id) {
   const order = state.orders[id];
   if (!order) return log('errors.jsonl', { where: 'retry', order_id: id, error: 'no such order' });
   // Runs only at startup, so an order still marked building or testing died with the old process.
+  if (order.kind === 'change') return retryChange(order);
   if (order.kind !== 'new_product' || order.state === 'live') return log('errors.jsonl', { where: 'retry', order_id: id, error: `not an unfinished new order (kind ${order.kind}, state ${order.state})` });
   if (state.products[order.product_id]?.live) return log('errors.jsonl', { where: 'retry', order_id: id, error: 'product already live' });
   const exp = Date.parse(order.world?.expires_at || '');
@@ -196,6 +197,30 @@ export function retryOrder(id) {
   log('orders.jsonl', { order_id: id, note: `retry ${order.retries} of a failed order, same run ${order.run_id}` });
   setStage(order, 'queued', 'analyse', `retry ${order.retries}`);
   setImmediate(() => runNew(order).catch((e) => { setStage(order, 'failed', order.stage, e.message); log('errors.jsonl', { where: 'order', order_id: id, error: e.stack }); }));
+}
+
+// Rebuild a change order in the same run. If the version it released is live, switch back to the
+// version before it first (Larkspur change 1: a v2 that could call no tools went live and deferred everything).
+function retryChange(order) {
+  const id = order.order_id;
+  const product = state.products[order.product_id];
+  if (!product?.live) return log('errors.jsonl', { where: 'retry', order_id: id, error: 'no live product to change' });
+  const exp = Date.parse(order.world?.expires_at || '');
+  if (Number.isFinite(exp) && exp - Date.now() < 15 * 60000) return log('errors.jsonl', { where: 'retry', order_id: id, error: `world access expires at ${order.world.expires_at}: too late to rebuild` });
+  const released = order.release?.version;
+  if (released && product.live === released) {
+    const from = [...product.history].reverse().find((h) => h.live === released && h.from)?.from;
+    if (!from || !product.versions[from]) return log('errors.jsonl', { where: 'retry', order_id: id, error: `cannot find the version before v${released}` });
+    product.live = from;
+    product.history.push({ at: new Date().toISOString(), live: from, from: released, order_id: id, note: 'rolled back for a rebuild' });
+    save();
+    log('orders.jsonl', { order_id: id, note: `rolled back v${released} to v${from}; rebuilding the change` });
+  }
+  order.retries = (order.retries || 0) + 1;
+  delete order.release;
+  log('orders.jsonl', { order_id: id, note: `retry ${order.retries} of change order, same run ${order.run_id}` });
+  setStage(order, 'queued', 'plan', `retry ${order.retries}`);
+  setImmediate(() => runChange(order).catch((e) => { setStage(order, 'failed', order.stage, e.message); log('errors.jsonl', { where: 'order', order_id: id, error: e.stack }); }));
 }
 
 function syntheticBuild(order, kind) {
