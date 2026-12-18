@@ -238,7 +238,9 @@ export async function chat(role, { system = '', user, json = false, maxTokens = 
     } catch (e) {
       if (e instanceof BudgetError) throw e;
       log('ledger/models.jsonl', { role, model, from: src.from, ms: Date.now() - t0, ok: false, status, error: String(e.message).slice(0, 300), ...ctx });
-      const transient = status === 429 || status >= 500 || e.name === 'TimeoutError' || /fetch failed|ECONN|socket/i.test(e.message);
+      // A stream cut off mid-answer ("terminated", "other side closed") is retried too: rehearsal
+      // 2026-12-18 lost a whole change order to one dropped NVIDIA connection.
+      const transient = status === 429 || status >= 500 || e.name === 'TimeoutError' || /fetch failed|ECONN|socket|terminated|other side closed|UND_ERR|premature close/i.test(e.message);
       if (!transient || attempt >= retries) throw e;
       await sleep(Math.min(1500 * 2 ** attempt, 20000));
     } finally { clearInterval(dog); release(); }

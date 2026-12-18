@@ -1,12 +1,12 @@
 {
- "at": "2026-12-18T18:40:16.099Z",
- "wall_s": 653,
- "score": "19/21",
+ "at": "2026-12-18T21:22:36.707Z",
+ "wall_s": 557,
+ "score": "20/21",
  "rows": [
   {
    "ok": true,
    "what": "asked finance",
-   "detail": "10 questions to Oskar"
+   "detail": "14 questions to Oskar"
   },
   {
    "ok": true,
@@ -44,7 +44,7 @@
    "detail": ""
   },
   {
-   "ok": false,
+   "ok": true,
    "what": "K4 unavailable ladder, no charge",
    "detail": ""
   },
@@ -106,111 +106,54 @@
   {
    "ok": false,
    "what": "rehearsal ran to the end",
-   "detail": "order L2 failed: v2.0.0 did not pass the gate; v1.0.0 keeps serving"
+   "detail": "order L2 failed: terminated"
   }
  ],
- "questions": 30,
+ "questions": 36,
  "model_calls": {
   "analyst": {
-   "calls": 51,
-   "ms": 201968,
-   "in": 84036,
-   "out": 56095,
-   "errors": 0
-  },
-  "examiner": {
-   "calls": 13,
-   "ms": 101091,
-   "in": 90360,
-   "out": 32812,
+   "calls": 15,
+   "ms": 511341,
+   "in": 24702,
+   "out": 18037,
    "errors": 1
   },
+  "examiner": {
+   "calls": 4,
+   "ms": 126773,
+   "in": 20785,
+   "out": 14101,
+   "errors": 0
+  },
   "builder": {
-   "calls": 18,
-   "ms": 483368,
-   "in": 161617,
-   "out": 176255,
+   "calls": 1,
+   "ms": 95696,
+   "in": 5767,
+   "out": 5365,
    "errors": 0
   },
   "reader": {
    "calls": 4,
-   "ms": 2799,
-   "in": 1128,
+   "ms": 2772,
+   "in": 1132,
    "out": 92,
    "errors": 0
   }
  },
  "stages": [
   "analyse:undefined:0s",
-  "analyse:ok:12s",
-  "plan:ok:16s",
-  "examine:ok:37s",
-  "implement:ok:39s",
-  "implement:ok:7s",
+  "analyse:undefined:0s",
+  "analyse:ok:48s",
+  "plan:ok:93s",
+  "examine:ok:41s",
+  "implement:ok:96s",
   "evaluate:ok:0s",
-  "referee:ok:6s",
+  "referee:ok:57s",
   "deploy:live:0s",
-  "plan:ok:8s",
-  "examine:ok:13s",
-  "implement:ok:22s",
-  "evaluate:ok:0s",
-  "referee:ok:13s",
-  "implement:error:43s",
-  "implement:ok:13s",
-  "evaluate:ok:0s",
-  "referee:ok:4s",
-  "implement:ok:24s",
-  "evaluate:ok:0s",
-  "referee:ok:4s",
-  "implement:ok:24s",
-  "evaluate:ok:0s",
-  "referee:ok:6s",
-  "implement:ok:44s",
-  "implement:ok:14s",
-  "evaluate:ok:0s",
-  "referee:ok:5s",
-  "implement:error:44s",
-  "implement:ok:12s",
-  "evaluate:ok:0s",
-  "referee:ok:4s",
-  "implement:ok:29s",
-  "evaluate:ok:0s",
-  "referee:ok:3s",
-  "implement:ok:50s",
-  "evaluate:ok:0s",
-  "referee:ok:11s",
-  "implement:ok:17s",
-  "evaluate:ok:0s",
-  "referee:ok:4s",
-  "implement:ok:28s",
-  "evaluate:ok:0s",
-  "referee:ok:3s",
-  "implement:ok:27s",
-  "evaluate:ok:0s",
-  "referee:ok:3s",
-  "implement:ok:18s",
-  "evaluate:ok:0s",
-  "referee:ok:2s",
-  "implement:ok:30s",
-  "evaluate:ok:0s",
-  "referee:ok:2s"
+  "plan:error:215s"
  ],
  "gates": [
-  "v1.0.0#1 23/23 money_fails=0",
-  "v1.0.0#undefined undefined/undefined money_fails=undefined",
-  "v2.0.0#0 19/22 money_fails=3",
-  "v2.0.0#2 19/22 money_fails=3",
-  "v2.0.0#undefined undefined/undefined money_fails=undefined",
-  "v2.0.0#3 19/22 money_fails=3",
-  "v2.0.0#4 19/22 money_fails=3",
-  "v2.0.0#6 19/22 money_fails=3",
-  "v2.0.0#8 19/22 money_fails=3",
-  "v2.0.0#9 19/22 money_fails=3",
-  "v2.0.0#10 19/21 money_fails=2",
-  "v2.0.0#11 19/21 money_fails=2",
-  "v2.0.0#12 19/21 money_fails=2",
-  "v2.0.0#13 19/21 money_fails=2",
-  "v2.0.0#14 19/21 money_fails=2",
-  "v2.0.0#15 19/21 money_fails=2"
+  "v1.0.0#0 31/32 money_fails=0",
+  "v1.0.0#undefined undefined/undefined money_fails=undefined"
  ]
 }

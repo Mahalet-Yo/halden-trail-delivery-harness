@@ -71,10 +71,11 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
         // An array is a when/then table only if its items carry "then"; otherwise it is the tool's result (a list).
         const table = Array.isArray(f) && f.length && f.every((x) => x && typeof x === 'object' && 'then' in x);
         const v = typeof f === 'function' ? f(args) : table ? (f.find((x) => matches(x.when, args))?.then ?? null) : f;
-        if (v && v.__error) throw Object.assign(new Error(v.__error), { toolError: true });
+        if (v && v.__error) { if (notFound(v.__error)) return null; throw Object.assign(new Error(v.__error), { toolError: true }); }
         return v === undefined ? null : shapeResult(tool, JSON.parse(JSON.stringify(v)));
       }
-      return shapeResult(tool, await world.call(tool, args));
+      try { return shapeResult(tool, await world.call(tool, args)); }
+      catch (e) { if (e.toolError && notFound(e.message)) return null; throw e; }
     },
 
     async act(tool, args = {}, opts = {}) {
@@ -160,6 +161,14 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
 // copied onto the top level; the wrapper key stays, so both ways of reading work.
 // Larkspur run 1: every complaint read order.delivered_at, got undefined, and was refused as late
 // (outcome correctness 3 of 42).
+// A read that finds no record answers null, as it does in the gate, instead of throwing. Rehearsal
+// 2026-12-18: a new booking also read bookings_get for itself; the gate gave null and passed, the
+// world said "booking not found" and every new booking was deferred. "No such tool" stays an error.
+export function notFound(msg) {
+  const m = String(msg || '');
+  return /not.?found|does not exist|no such (?!tool)|unknown (?!tool)/i.test(m) && !/unknown_tool|no such tool/i.test(m);
+}
+
 const WEEKDAYS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
 export function shapeResult(tool, v) {

@@ -78,9 +78,18 @@ async function buildAndGate({ order, pid, version, mold, tools, probes, previous
     setStage('building', 'implement', `builder writing app v${version} (attempt ${attempt + 1})`);
     let code;
     try { ({ code } = await stage(order, pid, 'implement', () => writeApp({ mold, tools, probes, productId: pid, version, previous, feedback, attempt }))); }
-    catch (e) { if (e instanceof BudgetError) throw e; feedback = `The module was rejected: ${e.message}`; continue; }
+    catch (e) {
+      if (e instanceof BudgetError) throw e;
+      feedback = `The module was rejected: ${e.message}`;
+      log('ledger/gate.jsonl', { product: pid, version, attempt, step: 'rejected before the gate', why: String(e.message).slice(0, 300) });
+      continue;
+    }
     const err = await syntaxCheck(code, path.join(DATA, 'tmp'));
-    if (err) { feedback = `The module does not load: ${err}`; continue; }
+    if (err) {
+      feedback = `The module does not load: ${err}`;
+      log('ledger/gate.jsonl', { product: pid, version, attempt, step: 'does not load', why: String(err).slice(0, 300) });
+      continue;
+    }
     const appFile = writeAppFile(path.join(versionDir(pid, version), `candidate-${attempt}`), code);
     setStage('testing', 'evaluate', `gate: ${cases.length} holdout checks on v${version}`);
     let g = await stage(order, pid, 'evaluate', () => gate({ appFile, cases, mold, productId: pid, version, probes }));
