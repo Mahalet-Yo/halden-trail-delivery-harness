@@ -13,6 +13,16 @@ import { openHome, openIssue, closeIssue, commitStage } from './home.js';
 import { state, save, log, DATA, withLock } from './store.js';
 
 const MAX_BUILDS = Number(process.env.MAX_BUILD_ATTEMPTS || 3);
+// The product must be live within 2 hours of the run starting (tutor, 2026-12-18). Three attempts
+// take about 5-10 minutes, so if the best one still fails a money check (nothing would be released)
+// keep trying, up to MAX_BUILDS_TIMED attempts and only until BUILD_DEADLINE_MIN after the order.
+const MAX_BUILDS_TIMED = Number(process.env.MAX_BUILD_ATTEMPTS_TIMED || 8);
+const BUILD_DEADLINE_MIN = Number(process.env.BUILD_DEADLINE_MIN || 75);
+export function keepBuilding(attempt, best, startedAt, now = Date.now()) {
+  if (attempt < MAX_BUILDS) return true;
+  const releasable = best && best.gate.moneyFails === 0;
+  return !releasable && attempt < MAX_BUILDS_TIMED && (now - startedAt) / 60000 < BUILD_DEADLINE_MIN;
+}
 
 function ledger(e) { log('ledger/stages.jsonl', e); }
 async function stage(order, pid, name, fn) {
@@ -32,9 +42,10 @@ async function stage(order, pid, name, fn) {
 const versionDir = (pid, v) => path.join(DATA, 'products-live', pid, `v${v}`);
 
 // Build, gate and return {code, appFile, gate, cases}. Builder sees rule ids only on failure.
-async function buildAndGate({ order, pid, version, mold, tools, probes, previous, cases, setStage }) {
+async function buildAndGate({ order, pid, version, mold, tools, probes, previous, cases, setStage, startedAt = Date.now() }) {
   let feedback = null, last = null;
-  for (let attempt = 0; attempt < MAX_BUILDS; attempt++) {
+  for (let attempt = 0; keepBuilding(attempt, last, startedAt); attempt++) {
+    if (attempt === MAX_BUILDS) log('ledger/gate.jsonl', { product: pid, version, step: 'extra attempts', note: `best attempt still fails ${last ? last.gate.moneyFails + ' money checks' : 'to load'}; trying again until ${BUILD_DEADLINE_MIN} min after the order` });
     setStage('building', 'implement', `builder writing app v${version} (attempt ${attempt + 1})`);
     let code;
     try { ({ code } = await stage(order, pid, 'implement', () => writeApp({ mold, tools, probes, productId: pid, version, previous, feedback, attempt }))); }
@@ -58,6 +69,7 @@ async function buildAndGate({ order, pid, version, mold, tools, probes, previous
 }
 
 export async function runNewGeneric(order, { fw, pid, setStage, REPO_URL, extraRelease = {} }) {
+  const startedAt = Date.now();
   setStage('discovering', 'analyse', 'reading the brief and asking the client\'s people');
   const convo = (rec) => log(`conversations/${pid}.jsonl`, { order_id: order.order_id, run_id: order.run_id, ...rec });
   const found = await stage(order, pid, 'analyse', () => discoverGeneric(order, fw, { productId: pid, conversationLog: convo }));
@@ -73,7 +85,7 @@ export async function runNewGeneric(order, { fw, pid, setStage, REPO_URL, extraR
 
   setStage('testing', 'evaluate', 'examiner writing holdout checks from the mold');
   const cases = await stage(order, pid, 'examine', () => writeChecks({ mold, tools: found.tools, probes: found.probes, productId: pid, version }));
-  const built = await buildAndGate({ order, pid, version, mold, tools: found.tools, probes: found.probes, previous: null, cases, setStage });
+  const built = await buildAndGate({ order, pid, version, mold, tools: found.tools, probes: found.probes, previous: null, cases, setStage, startedAt });
   if (!built?.code) throw new Error('builder produced no loadable app');
   if (built.failedGate) log('errors.jsonl', { where: 'gate', product: pid, version, note: 'released best attempt below the gate threshold', passed: built.gate.passed, total: built.gate.total, money_fails: built.gate.moneyFails });
   if (built.failedGate && built.gate.moneyFails > 0) throw new Error(`v${version} failed ${built.gate.moneyFails} money checks; not released`);
