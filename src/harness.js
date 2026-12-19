@@ -521,6 +521,31 @@ export async function recoverFailed() {
   }
 }
 
+// Operator redo (Larkspur run 6): deliveries served by the wrong app module (the path-keyed cache
+// served run 5's app) are run again through the live version. REDO_REQUESTS lists the request ids;
+// each is redone once per run. Same idempotency keys and the once-per-run payment guard apply.
+export async function redoRequests(ids) {
+  state.redone ||= {};
+  let lines = [];
+  try { lines = fs.readFileSync(path.join(DATA, 'deliveries.jsonl'), 'utf8').trim().split(/\r?\n/).map((l) => { try { return JSON.parse(l); } catch { return {}; } }); } catch { return; }
+  for (const id of ids) {
+    const key = `${state.run_id}|${id}`;
+    if (state.redone[key]) continue;
+    const d = [...lines].reverse().find((x) => x.request_id === id && x.payload && (!state.run_started_at || x.at >= state.run_started_at));
+    if (!d) continue;
+    const product = state.products[d.product_id] || Object.values(state.products).find((x) => x.live && !x.synthetic);
+    if (!product?.generic || !realWorld(product.world)) continue;
+    state.redone[key] = 'started'; save();
+    // The version that was live when the delivery came in, as it should have been served then.
+    const ver = d.served_by_version && product.versions[d.served_by_version] ? d.served_by_version : product.live;
+    try {
+      const r = await serveGeneric(product, ver, { request_id: d.request_id, kind: d.kind, virtual_now: d.virtual_now, payload: d.payload }, makeEnv(product, ver).world);
+      state.redone[key] = `${ver}: ${r.status}`; save();
+      log('deliveries.jsonl', { request_id: id, redone: true, served_by_version: ver, ...r });
+    } catch (e) { state.redone[key] = `error: ${e.message}`.slice(0, 200); save(); log('errors.jsonl', { where: 'redo', request_id: id, error: e.message }); }
+  }
+}
+
 export function describe() {
   const src = modelSource();
   const models = src ? ['analyst', 'builder', 'examiner', 'reader'].map((r) => `${r}: ${modelFor(r) || 'unset'} (${src.from})`) : ['none configured: refund-desk template only'];

@@ -4,7 +4,7 @@
 import http from 'node:http';
 import { handleRpc, once, verifyStandard, handleWorldEvent } from './frontdoor.js';
 import { startRelay } from './relay.js';
-import { recoverFailed, retryOrder, redoApprovals } from './harness.js';
+import { recoverFailed, retryOrder, redoApprovals, redoRequests } from './harness.js';
 import { state, save, log } from './store.js';
 
 const PORT = Number(process.env.PORT || 8787);
@@ -67,6 +67,8 @@ server.listen(PORT, () => console.log(`front door on http://localhost:${PORT}/mc
 if (RELAY_KEY) startRelay(RELAY_KEY);
 if (process.env.RETRY_ORDER) setTimeout(() => retryOrder(process.env.RETRY_ORDER), 2000);
 setTimeout(() => redoApprovals().catch(() => {}), 8000);
+// Operator redo of named deliveries (REDO_REQUESTS=LK-1,LK-2,...), once per run each, after the app loads.
+if (process.env.REDO_REQUESTS) setTimeout(() => redoRequests(String(process.env.REDO_REQUESTS).split(/[ ,]+/).filter(Boolean)).catch((e) => log('errors.jsonl', { where: 'redo', error: e.message })), 15000);
 // Finish deliveries that failed (after a restart, and every minute while running).
 let recovering = false;
 const recover = () => { if (recovering) return; recovering = true; recoverFailed().catch((e) => log('errors.jsonl', { where: 'recover', error: e.message })).finally(() => { recovering = false; }); };

@@ -29,12 +29,16 @@ export function vetCode(code) {
 }
 
 const loaded = new Map();
+// Keyed by the file's contents, not its path (Larkspur run 6: after a restart, recovery of run 5's
+// deliveries loaded run 5's app from v1.0.0/app.mjs; run 6 then built its own v1.0.0 at the same
+// path, and every delivery was served by the cached run 5 module).
 export async function loadApp(file) {
-  if (loaded.has(file)) return loaded.get(file);
   const code = fs.readFileSync(file, 'utf8');
+  const key = `${file}|${sha(code).slice(0, 12)}`;
+  if (loaded.has(key)) return loaded.get(key);
   vetCode(code);
   const mod = await import(`${pathToFileURL(file).href}?v=${sha(code).slice(0, 12)}`);
-  loaded.set(file, mod);
+  loaded.set(key, mod);
   return mod;
 }
 
