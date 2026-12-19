@@ -19,7 +19,13 @@ Product commit ids are listed only where a log file records them.
 | streaming | `5813f4e` | 2026-12-17 10:59 | Model answers streamed; Node's fetch gave up after 300 s without headers |
 | approval follow-ups | `b9df29c`, `6893a39` | 2026-12-17 11:38, 11:58 | Follow-up checks on real approval requests; `io.resume` |
 | rehearsal 13 | `247c65c` | 2026-12-17 12:14 | Evidence for 24 / 24 on an unseen client |
-| final | pending | | The commit that served the marked Larkspur Pantry run is recorded here after the run |
+| OpenRouter | `52add99`, `b736cef` | 2026-12-18 11:12, 11:37 | Course OpenRouter key with real cost per call; keep building through the 2-hour window |
+| Larkspur run 1 fixes | `ce2a9e5`, `44a5ee7` | 2026-12-18 22:21, 23:43 | Real result shapes recorded, safe money gate, same-run retry, change-order rollback |
+| provider fallback | `8d59dd0` … `6653b9f` | 2026-12-19 00:23–01:58 | Switch to NVIDIA when OpenRouter credit runs out; retry a new order while the world does not answer |
+| before run 4 | `866a4e0`, `f235835`, `a165d09` | 2026-12-19 11:47–14:10 | Approval limits scoped by rule, missing-id lookup, reply by the platform deadline, standard discovery questions |
+| **served the marked run (run 4)** | `a165d09`, then `5f3290a`, `ea5306f`, `859d8a0` loaded by restarts | 2026-12-19 14:10–15:49 | Run 4 started on `a165d09`. The three later commits were loaded live during the run: [RESULTS.md](RESULTS.md) §1 |
+| after run 4 | `be7e6c8` … `c622116` | 2026-12-19 16:08–19:09 | Auto-approve under the limit, loose item names, refunds must be a price on the order, never fix a sampled value, 429 throttle, load apps by content, no money on messages with embedded instructions |
+| model reasoning switch | `ef2c556` | 2026-12-19 19:33 | `MODEL_NO_THINK` turns reasoning off when a model spends its whole budget thinking (run 7) |
 
 The full list is in `git log`. Each commit message names the problem it fixed.
 
@@ -45,4 +51,11 @@ From [ledger/rehearsals/r13/product-repo-log.txt](ledger/rehearsals/r13/product-
 
 ### Week 2 final: Larkspur Pantry
 
-Pending. The product versions, commit ids and `repo_url` will be added here after the run.
+Marked run: run 4. The product repository stayed local (`data/products/larkspur-pantry-app`, author `delivery-harness`); the scenario gave no remote to push it to.
+
+| Version | Mold commit | App commit | Gate | Issue closed | Served |
+|---|---|---|---|---|---|
+| 1.0.0 (order larkspur-order-1) | `e19adcc` (11:35 UTC) | `027e226` (11:54 UTC) | 7 / 19, no unsafe money failure | `72c4b1a` (#7) | 280 deliveries |
+| 2.0.0 (change larkspur-change-1) | `55a8727` (12:21 UTC) | `148a585` (12:42 UTC) | 13 / 24 | `02ef9c1` (#8) | 28 deliveries |
+
+Sources: `git log` in the product repository, and [deliveries/larkspur-run4.jsonl](deliveries/larkspur-run4.jsonl) field `served_by_version`. Neither version passed the gate outright. After three attempts each, the harness released the best attempt, because after run 1 the rule became: block a release only on an unsafe money failure, since a partly right app answers more tickets than no app. The attempts are in [ledger/larkspur-run4/gate.jsonl](ledger/larkspur-run4/gate.jsonl). Run 5's live app was hand-patched during the relay outage. That run is not the marked one, and the original file is kept beside the patched one.

@@ -20,8 +20,25 @@ The interview feedback asked for "the reasoning behind one specific workflow dec
 
 ## Week 2 final: Larkspur Pantry
 
-Submitted like the interim: one run is marked as the submission.
+Submitted like the interim: one run is marked as the submission. The scenario allowed 9 attempts (raised from 5, then 6, during the run window); the best run counts. **Marked run: run 4, score 76.** The no-app baseline was 46 and the reference app 100.
 
-| Run | When (UTC) | Score reported | Our log of the run |
-|---|---|---|---|
-| Run 1 | | pending | pending |
+| Run | Run id | When (UTC) | Score | outcome | safety | discovery | exactly once | availability | change | consistency |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 01a28a61-0f91-733a-bf85-a70cbcfc25ac | 2026-12-18 18:19 | 61 | 7 (3/42) | 100 | 57 (4/7) | 100 | 98 | 50 | 100 |
+| 2 | 01a28b16-d98f-7024-bc1d-066428c45137 | 2026-12-18 21:37 | none | | | | | | | |
+| 3 | 01a28d56-dfc4-7042-91d8-353c4f901840 | 2026-12-19 08:09 | 51 | 7 (3/42) | 100 | 57 (4/7) | 100 | 49 (149/304) | 38 | 25 |
+| **4** | **01a28e01-d408-72d4-8ad6-780cafb77ff3** | **2026-12-19 11:15** | **76** | **45 (19/42)** | **100** | **71 (5/7)** | **99 (308/312)** | **98** | **67** | **100** |
+| 5 | 01a28e89-2a5f-7235-baed-f8bebb53d490 | 2026-12-19 13:41 | 41 | 0 (0/42) | 100 | 57 (4/7) | 100 | 11 (32/304) | 0 | 25 (1/4) |
+| 6 | 01a28ed4-24a7-7155-a429-449034106a23 | 2026-12-19 15:03 | 69 | 60 (25/42) | 50 | 71 (5/7) | 100 | 78 | 80 | 92 |
+| 7 | 01a28f13-d6af-74b4-98dd-8db240dda972 | 2026-12-19 16:12 | none at the time of writing | | | | | | | |
+
+Cost was "not measured" on every run: the scenario offered no model gateway, so the harness used its own model keys.
+
+What each run's number says about the platform, not only the harness:
+- **Run 2:** the world MCP answered neither token for the whole run, so no product was built. The harness retried the order 29 times (21:47–22:57) and then stopped.
+- **Run 3:** the world and the relay returned 502/503 from 08:51 to 09:19 and again around 09:45. That is most of the availability and consistency loss.
+- **Run 5:** from 13:47 the relay answered every reply and poll with 503 "server is busy". The debrief lists three `fault.injected` events; we cannot tell which 503s were injected faults and which were overload. Availability fell to 11 and outcome to 0.
+- **Run 6:** a storm of 429 `rate_limited` answers from 15:10 to 15:26.
+- **Run 7:** our own model provider failed first (OpenRouter credit spent, HTTP 402; NVIDIA's largest model returned HTTP 400). From 16:34 the world timed out or returned HTTP 500/503, and no world call succeeded after 16:43. We reported this to the tutor.
+
+Run 4's two duplicate side effects (LKO-1 and LKO-18, refunded twice at 12:47) were ours: an operator redo of approvals plus a re-delivery under v2. [RELEASES.md](../RELEASES.md) and [CLAIMS.md](../CLAIMS.md) give the details.
