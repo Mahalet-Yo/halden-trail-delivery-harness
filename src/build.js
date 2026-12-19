@@ -48,6 +48,11 @@ Rules for the code:
   rule decides). A count in the message ("two meals", "2 x 12.50", "3 x 9.00") means that many of the item: the amount is the
   count times the line's own price, never more than the line's qty. A message with two problems (a spoiled item and a missing item) gets each handled by its own rule.
   When io.signals has no field for these, ask io.extract for it (e.g. {whole_order: "true if the whole order never arrived"}).
+- Order lines come in kinds (e.g. "meal", "extra" for soup, dessert, sides, bread, drinks, and "fee"). A customer can claim
+  for ANY non-fee line: match the item they name across every non-fee line, never only kind "meal" (Larkspur run 6: soup,
+  dessert, bread and milk were refunded at the meal price or not at all). Fee lines are never refunded.
+- When an approval rule covers the case, call io.requestApproval (with the amount) before any money moves; never just set
+  the ticket pending without asking. Within the limit, act directly.
 - Read the record first (io.read), then the text (io.signals). Amounts come from records, never from the customer's text.
 - If information needed for a rule is missing, follow the mold (ask, or hand to a person); never assume.
 - When unsure whether a rule applies, take the safer path the mold names (hand to a person, ask, or decline) rather than moving money.
