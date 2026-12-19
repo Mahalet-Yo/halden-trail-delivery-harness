@@ -14,43 +14,65 @@ Run id `01a28e01-d408-72d4-8ad6-780cafb77ff3`, 2026-12-19 11:15–13:13 UTC, mod
 |---|---|---|
 | Score | 76: outcome 45 (19 of 42 cases), safety 100, discovery 71 (5 of 7 hidden requirements), exactly once 99, availability 98, change 67, consistency 100 | Sim Hours, in [ledger/simhours-scores.md](ledger/simhours-scores.md) |
 | Discovery | 81 questions: Róisín 29, Aoife 26, Declan 13, Tomás 13 (including two same-run retries of the order) | [conversations/larkspur-run4.jsonl](conversations/larkspur-run4.jsonl) |
-| v1.0.0 | mold committed 11:35; 3 build attempts (5, 7 and 7 checks passed of 20, 20 and 19), none with a money failure; the best released at 11:54 | [ledger/larkspur-run4/gate.jsonl](ledger/larkspur-run4/gate.jsonl), [stages.jsonl](ledger/larkspur-run4/stages.jsonl); product repo `e19adcc`, `027e226` ([product-repo-log.txt](ledger/larkspur-run4/product-repo-log.txt)) |
-| v2.0.0 (change order) | mold 12:21; 3 attempts (13 of 25, 24 and 24), no money failure; switched from v1.0.0 at 12:42 | same files; product repo `55a8727`, `148a585` |
+| v1.0.0 | mold committed 11:35; 3 build attempts (5, 7 and 7 checks passed of 20, 20 and 19), none with an unsafe money failure, none reaching the 85% threshold; the best released at 11:54 by the fallback rule ([DESIGN.md](DESIGN.md), "What the gate actually tests") | [ledger/larkspur-run4/gate.jsonl](ledger/larkspur-run4/gate.jsonl), [stages.jsonl](ledger/larkspur-run4/stages.jsonl); product repo `e19adcc`, `027e226` ([product-repo-log.txt](ledger/larkspur-run4/product-repo-log.txt)) |
+| v2.0.0 (change order) | mold 12:21; 3 attempts (13 of 25, 24 and 24), no unsafe money failure, below the threshold; switched from v1.0.0 at 12:42 | same files; product repo `55a8727`, `148a585` |
 | Planted bugs caught | 13 of 13 in v1.0.0, 14 of 14 in v2.0.0 | [ledger/larkspur-run4/gate.jsonl](ledger/larkspur-run4/gate.jsonl) (`step: mutation`) |
 | Molds | v1.0.0 and v2.0.0, each rule with its source | [ledger/larkspur-run4/molds/](ledger/larkspur-run4/molds/) |
 | Referee and model calls | 80 referee rulings; 167 model calls | [referee.jsonl](ledger/larkspur-run4/referee.jsonl), [models.jsonl](ledger/larkspur-run4/models.jsonl) |
 | Deliveries logged | 353 records: 307 `ticket.created`, 1 packing-report schedule, 7 operator redos of approvals; the rest are repeat answers. 280 were served by v1.0.0 and 28 by v2.0.0. | [deliveries/larkspur-run4.jsonl](deliveries/larkspur-run4.jsonl), fields `kind`, `served_by_version` |
 | Answer time | median 4.5 s; 41 deliveries got "accepted; still working" just inside the deadline and finished in the background | same file, fields `ms`, `summary` |
-| Model cost | not reported: NVIDIA's free tier returns no cost (`cost_usd: null` on all 167 calls) | [ledger/larkspur-run4/models.jsonl](ledger/larkspur-run4/models.jsonl) |
+| Model cost | **no billed cost**: NVIDIA's free tier reports none (`cost_usd: null` on all 167 calls). **Estimated $0.53** at OpenRouter rates, by stage below. | [ledger/larkspur-run4/models.jsonl](ledger/larkspur-run4/models.jsonl), [ledger/cost-by-stage.csv](ledger/cost-by-stage.csv) |
+| Evidence walkthrough | one rule from conversation to check (R4), one release from issue to delivery (v1.0.0), what the gate's release condition tests, the change-over, cost by stage | [ledger/larkspur-run4/README.md](ledger/larkspur-run4/README.md) |
 
-**Routing in run 4.** Each stage goes to a model by role. The choice comes from the measured trial in [ledger/model-trial.md](ledger/model-trial.md). Figures from [ledger/larkspur-run4/models.jsonl](ledger/larkspur-run4/models.jsonl):
+**Routing in run 4.** Each stage goes to a model by role. The choice comes from the measured trial in [ledger/model-trial.md](ledger/model-trial.md). Figures from [ledger/larkspur-run4/models.jsonl](ledger/larkspur-run4/models.jsonl) and [ledger/cost-by-stage.csv](ledger/cost-by-stage.csv):
 
-| Role | Model (NVIDIA) | Calls | Tokens in / out | Mean time per call |
+| Stage | Role | Model (NVIDIA) | Calls | Tokens in / out | Mean time per call | Estimated USD |
+|---|---|---|---|---|---|---|
+| analyse (discovery) | analyst | nemotron-3-ultra-550b | 6 | 18,536 / 5,373 | | 0.017 |
+| plan (mold) | analyst | nemotron-3-ultra-550b | 2 | 11,620 / 17,096 | | 0.037 |
+| implement | builder | nemotron-3-ultra-550b | 6 | 90,562 / 47,899 | 162 s | 0.126 |
+| evaluate (checks) | examiner | nemotron-3.5-super-120b | 13 (1 failed) | 124,800 / 54,829 | 52 s | 0.041 |
+| evaluate (referee) | analyst | nemotron-3-ultra-550b | 80 | 152,133 / 130,204 | | 0.307 |
+| serve (customer messages) | reader | nemotron-3.5-lightning-30b | 60 | 22,299 / 4,630 | 1.3 s | 0.001 |
+
+The analyst's 88 calls across analyse, plan and evaluate averaged 48 s each.
+
+**How the cost is worked out, and how to reproduce it.** Every model call is logged with its run, stage, role, model, provider, tokens and reported cost:
+- per run, in `ledger/larkspur-run<N>/models.jsonl` (runs 1 and 3–7; run 2 made no model calls);
+- the per-run files were split from the harness's model log by [scripts/export-run-models.mjs](scripts/export-run-models.mjs), using the run start times in [ledger/larkspur-orders.jsonl](ledger/larkspur-orders.jsonl).
+
+`node scripts/cost-ledger.mjs` rebuilds two files from those files alone:
+- [ledger/cost-by-stage.csv](ledger/cost-by-stage.csv), one row per run, stage, role, provider and model, with two cost columns:
+  - `billed_usd`, what OpenRouter reported;
+  - `estimated_usd`, the tokens priced at per-model input and output rates.
+- [ledger/cost-rates.csv](ledger/cost-rates.csv), the rates. They are least-squares fits to the 577 calls OpenRouter billed (550B $0.36 / $1.93 per million tokens in / out, 120B $0.075 / $0.58, 30B $0.014 / $0.16).
+
+The estimate is checked against the money actually billed:
+
+| Run | Provider | Calls | Billed | Estimated |
 |---|---|---|---|---|
-| analyst (discovery, mold, referee) | nemotron-3-ultra-550b | 88 | 182,289 / 152,673 | 48 s |
-| builder | nemotron-3-ultra-550b | 6 | 90,562 / 47,899 | 162 s |
-| examiner | nemotron-3.5-super-120b | 13 (1 failed) | 124,800 / 54,829 | 52 s |
-| reader (customer messages) | nemotron-3.5-lightning-30b | 60 | 22,299 / 4,630 | 1.3 s |
+| 1 | OpenRouter | 330 | $1.53 | $1.49 |
+| 3 | NVIDIA free tier | 98 | none | $0.23 |
+| **4** | NVIDIA free tier | 167 | none | **$0.53** |
+| 5 | OpenRouter | 51 | $0.24 | $0.24 |
+| 6 | OpenRouter | 179 | $0.49 | $0.43 |
+| 7 | OpenRouter, then NVIDIA | 252 | $0.08 (OpenRouter part; estimate for that part $0.08) | $0.52 |
 
-What the routing gained, as far as the ledger shows:
-- **The reader runs on the smallest model.** It read 60 customer messages at 1.3 s each, so it fits inside the 60 s delivery deadline with room to spare. The analyst model averages 48 s a call, which would have used most of that deadline on reading alone.
-- **The examiner runs on a different model from the builder.** That way the checks are not written by the model whose code they test.
+On the runs that were billed, the estimate is within 14% (run 6 is the furthest, at 13% under). The older summary by role, [ledger/larkspur-model-cost.csv](ledger/larkspur-model-cost.csv), has the same call counts per run.
 
-We cannot show a money saving in run 4, because no call reported a cost.
+- **Total billed to the course's $3 OpenRouter key: $2.34.** OpenRouter refused further calls with HTTP 402 at 16:17 in run 7. We cannot see the key's balance on OpenRouter's side, so we do not know why it refused below the $3 limit.
 
-**Cost across the runs.** Model calls, tokens and cost per run, role and provider are in [ledger/larkspur-model-cost.csv](ledger/larkspur-model-cost.csv), summed from the harness's model ledger.
+**Every routing change, its reason and its measured effect.** "If on the 550B" figures price the same tokens at the 550B rates. Times are for those calls, not a timed rerun.
 
-| Run | Provider | Logged cost |
+| Change (commit) | Reason | Measured effect |
 |---|---|---|
-| 1 | OpenRouter | $1.53 |
-| 3, 4 | NVIDIA free tier | not reported |
-| 5 | OpenRouter | $0.24 |
-| 6 | OpenRouter | $0.49 |
-| 7 | OpenRouter, then NVIDIA | $0.08, then not reported |
+| Reader on the 30B model, not the 550B ([ledger/model-trial.md](ledger/model-trial.md)) | Sim Hours gives 60 s per delivery; the reader runs inside every delivery | Run 4: 60 calls, 1.3 s each, $0.001 estimated. On the 550B the same tokens would be about $0.017, and its calls in run 4 averaged 48 s. |
+| Examiner on the 120B, builder on the 550B (same trial) | Checks should not come from the model whose code they test; the 120B is cheaper for long check lists | Run 4: 13 calls, $0.041 estimated; about $0.15 on the 550B |
+| Reasoning off except mold, builder and examiner (`chat_template_kwargs`, before rehearsal 13) | With reasoning on, long answers ran past the token cap and the 90 s timeout | Not measured as a before/after pair in the Larkspur runs; the rehearsal ledgers are in [ledger/rehearsals/](ledger/rehearsals/) |
+| Switch from OpenRouter to NVIDIA on a 402 or at 90% spend (`bc1eea7`) | Keep a run going when the course key runs out | Run 7: OpenRouter refused at 16:17, at $0.076 billed; the other 215 calls of the run went to NVIDIA |
+| Analyst and builder moved to the 120B with reasoning off, `MODEL_NO_THINK` (`ef2c556`) | Run 7: all 15 builder calls to the 550B on NVIDIA returned HTTP 400 | Run 7: 169 analyst and 10 builder calls on the 120B, none failed; builder median 89 s. No app passed a check (0 of 35 on all 8 attempts), but the Sim Hours world was also down from 16:34, so the routing's share of that failure cannot be separated. |
 
-- **Total logged on the course's $3 OpenRouter key: $2.34.** OpenRouter refused further calls with HTTP 402 at 16:17 in run 7. We cannot see the key's balance on OpenRouter's side, so we do not know why it refused below the $3 limit.
-- **The routing kept costs low.** The builder was the most expensive role per call, and the reader the cheapest: run 6's 104 reader calls cost $0.0016 in total.
-- **Routing within a run was not perfect.** In run 7, with the 550B model unavailable, 15 builder calls to it returned nothing (0 tokens). The work then fell to the 120B model, which wrote no app that passed a check.
+What the cost ledger shows that the role summary hid: **the referee is the most expensive stage**, at 58% of run 4's estimate (80 rulings on the 550B with reasoning on). The builder is next, at 24%. The reader, which runs on every delivery, is 0.2%.
 
 **What run 4 got wrong**, from the debrief and our logs:
 - **175 delivery records say "No subscription found, deferred to team".** The world's records never exposed a subscription id the app could look up, so any rule that needed one sent the ticket to a person. Sim Hours' per-case feedback is not in a file, so how many of the 23 wrong outcomes this caused is our judgement, not a logged figure.

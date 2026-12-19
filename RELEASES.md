@@ -51,11 +51,11 @@ From [ledger/rehearsals/r13/product-repo-log.txt](ledger/rehearsals/r13/product-
 
 ### Week 2 final: Larkspur Pantry
 
-Marked run: run 4. The product repository stayed local (`data/products/larkspur-pantry-app`, author `delivery-harness`); the scenario gave no remote to push it to.
+Marked run: run 4. The product repository stayed local (`data/products/larkspur-pantry-app`, author `delivery-harness`); the scenario gave no remote to push it to. Its full history is committed as a git bundle, so the hashes below can be checked: `git clone -b main ledger/larkspur-product-repo.bundle larkspur-product`. Run 4's six commits, with their `Refs #<issue> · run <run_id>` lines, are also in [ledger/larkspur-run4/product-repo-log.txt](ledger/larkspur-run4/product-repo-log.txt). Each release is joined to the ledger by its `deploy` record in [ledger/larkspur-run4/stages.jsonl](ledger/larkspur-run4/stages.jsonl), which names the run, order, version, app commit and mold commit. The full trace is in [ledger/larkspur-run4/README.md](ledger/larkspur-run4/README.md).
 
 | Version | Mold commit | App commit | Gate | Issue closed | Served |
 |---|---|---|---|---|---|
 | 1.0.0 (order larkspur-order-1) | `e19adcc` (11:35 UTC) | `027e226` (11:54 UTC) | 7 / 19, no unsafe money failure | `72c4b1a` (#7) | 280 deliveries |
-| 2.0.0 (change larkspur-change-1) | `55a8727` (12:21 UTC) | `148a585` (12:42 UTC) | 13 / 24 | `02ef9c1` (#8) | 28 deliveries |
+| 2.0.0 (change larkspur-change-1) | `55a8727` (12:21 UTC) | `148a585` (12:42 UTC) | 13 / 24, no unsafe money failure | `02ef9c1` (#8) | 28 deliveries |
 
-Sources: `git log` in the product repository, and [deliveries/larkspur-run4.jsonl](deliveries/larkspur-run4.jsonl) field `served_by_version`. Neither version passed the gate outright. After three attempts each, the harness released the best attempt, because after run 1 the rule became: block a release only on an unsafe money failure, since a partly right app answers more tickets than no app. The attempts are in [ledger/larkspur-run4/gate.jsonl](ledger/larkspur-run4/gate.jsonl). Run 5's live app was hand-patched during the relay outage. That run is not the marked one, and the original file is kept beside the patched one.
+Sources: the product repository (bundle above), [ledger/larkspur-run4/stages.jsonl](ledger/larkspur-run4/stages.jsonl), and [deliveries/larkspur-run4.jsonl](deliveries/larkspur-run4.jsonl) field `served_by_version`. Neither version passed the gate outright. After three attempts each, the harness released the best attempt, because after run 1 the rule became: block a release only on an unsafe money failure, since a partly right app answers more tickets than no app. The attempts are in [ledger/larkspur-run4/gate.jsonl](ledger/larkspur-run4/gate.jsonl). Run 5's live app was hand-patched during the relay outage. That run is not the marked one, and the original file is kept beside the patched one.

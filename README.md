@@ -89,6 +89,12 @@ The runtime, not the generated code, holds every money guard:
 
 Each product gets its own git repo with its mold, app, issues and conversations. The harness never commits as a person. It uses `delivery-harness` locally or with `SIMHOURS_GIT_REMOTE`. It can also use a GitHub identity of its own: a bot account via `GH_BOT_TOKEN`, or a GitHub App via `GH_APP_ID`, `GH_APP_KEY_FILE` and `GH_ORG`. With neither, repos stay local under the working directory. A credential inside a remote URL is masked in every log and release record.
 
+How the identity is enforced:
+- `commitStage` ([src/home.js](src/home.js) line 147) is the only code that commits to a product repo. It always appends `Refs #<issue> · run <run_id>` to the message.
+- The harness writes the deploy record from the hash that commit returns ([src/generic.js](src/generic.js) lines 142–143). So the repo, the issue and the ledger all name the same commit and run.
+
+Larkspur's product repo was not pushed to a remote. Its full history is committed as [ledger/larkspur-product-repo.bundle](ledger/larkspur-product-repo.bundle): run `git clone -b main ledger/larkspur-product-repo.bundle`. Run 4's trace from issue to delivery is in [ledger/larkspur-run4/README.md](ledger/larkspur-run4/README.md).
+
 ## The interim refund desk
 
 The week's interim product, the Halden Trail refund desk, is still here. It runs on hand-written decision code ([src/desk.js](src/desk.js), [src/policy.js](src/policy.js), [checks/holdout.js](checks/holdout.js)). The harness falls back to it, and names the product `<client>-refund-desk`, in three cases:

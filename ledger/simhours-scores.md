@@ -6,7 +6,7 @@ The scores Sim Hours reported for our runs, copied from its scoring messages. Th
 
 | Run | When (UTC) | Score reported | Our log of the run |
 |---|---|---|---|
-| Run 1 | 2026-12-15 14:17 | 72 | the 14:17–14:42 lines of `data/deliveries.jsonl` (70 deliveries; not exported) |
+| Run 1 | 2026-12-15 14:17 | 72 | [deliveries/interim-run1-halden-trail.jsonl](../deliveries/interim-run1-halden-trail.jsonl) (70 deliveries, 14:17–14:42) |
 | Run 2 | 2026-12-15, between runs 1 and 3 | none: the run was lost | no new order or delivery lines. Sim Hours reused run 1's order and ticket ids, so the harness returned run 1's stored results and did nothing new. Fixed in commit f3b0587 (`startRun` archives state when a new `run_id` arrives). |
 | Run 3 | 2026-12-15 16:53 | 97 (marked run) | [deliveries/interim-run3-halden-trail.jsonl](../deliveries/interim-run3-halden-trail.jsonl), [conversations/interim-run3-halden-trail.jsonl](../conversations/interim-run3-halden-trail.jsonl) |
 

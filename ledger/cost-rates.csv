@@ -1,0 +1,4 @@
+model,usd_per_million_in,usd_per_million_out,priced_calls_fitted
+nemotron-ultra-550b,0.364,1.933,389
+nemotron-super-120b,0.075,0.575,47
+nemotron-lightning-30b,0.014,0.162,141

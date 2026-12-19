@@ -1,0 +1,20 @@
+[
+  {
+    "number": 7,
+    "title": "Order larkspur-order-1: build larkspur-pantry-app v1.0.0",
+    "body": "Client request:\n\n> Customers write to us to skip, pause, cancel, change addresses, swap meals and complain about missing or spoiled items. Build a box desk that handles these tickets end to end in our systems and keeps the kitchen and accounts right. Talk to the team.\n\nRun 01a28e01-d408-72d4-8ad6-780cafb77ff3. Discovery: 38 questions to 4 people.",
+    "state": "closed",
+    "opened_at": "2026-12-19T11:35:36.009Z",
+    "closed_at": "2026-12-19T11:54:54.782Z",
+    "comment": "Released v1.0.0 (027e2266a1fc7ab72c1990ff23b35a1582030730); gate 7/19."
+  },
+  {
+    "number": 8,
+    "title": "Change larkspur-change-1: larkspur-pantry-app v2.0.0",
+    "body": "Change order:\n\n> Two changes from now: refunds for missing items over €20 need Aoife's approval in #accounts (no approval was needed below €300 before), and spoiled items with a photo are refunded to the card instead of credited. Thursday's packing cutoff moves to Tuesday 12:00.\n\nChanged rules: R1, R3, R4. Run 01a28e01-d408-72d4-8ad6-780cafb77ff3.",
+    "state": "closed",
+    "opened_at": "2026-12-19T12:21:55.813Z",
+    "closed_at": "2026-12-19T12:43:12.275Z",
+    "comment": "v2.0.0 live (was v1.0.0), 148a585e4de329dfa792c2b68bc5d92b06782ea3; gate 13/24."
+  }
+]

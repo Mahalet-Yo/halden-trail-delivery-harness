@@ -1,6 +1,44 @@
-02ef9c1 2026-12-19T15:43:12+03:00 delivery-harness <delivery-harness@users.noreply.invalid> Close #8
-148a585 2026-12-19T15:42:47+03:00 delivery-harness <delivery-harness@users.noreply.invalid> larkspur-pantry-app v2.0.0: change larkspur-change-1 (gate 13/24)
-55a8727 2026-12-19T15:21:56+03:00 delivery-harness <delivery-harness@users.noreply.invalid> larkspur-pantry-app v2.0.0: mold for change larkspur-change-1
-72c4b1a 2026-12-19T14:54:55+03:00 delivery-harness <delivery-harness@users.noreply.invalid> Close #7
-027e226 2026-12-19T14:54:51+03:00 delivery-harness <delivery-harness@users.noreply.invalid> larkspur-pantry-app v1.0.0: app from mold (gate 7/19)
-e19adcc 2026-12-19T14:35:36+03:00 delivery-harness <delivery-harness@users.noreply.invalid> larkspur-pantry-app v1.0.0: mold from discovery (order larkspur-order-1)
+commit e19adcc96f3e96129e201e6ae9e216b709ece947
+Author: delivery-harness <delivery-harness@users.noreply.invalid>
+Date:   2026-12-19T14:35:36+03:00
+
+larkspur-pantry-app v1.0.0: mold from discovery (order larkspur-order-1)
+
+Refs #7 · run 01a28e01-d408-72d4-8ad6-780cafb77ff3
+
+commit 027e2266a1fc7ab72c1990ff23b35a1582030730
+Author: delivery-harness <delivery-harness@users.noreply.invalid>
+Date:   2026-12-19T14:54:51+03:00
+
+larkspur-pantry-app v1.0.0: app from mold (gate 7/19)
+
+Refs #7 · run 01a28e01-d408-72d4-8ad6-780cafb77ff3
+
+commit 72c4b1a05e9c9fd9937b56c84b2db200096983af
+Author: delivery-harness <delivery-harness@users.noreply.invalid>
+Date:   2026-12-19T14:54:55+03:00
+
+Close #7
+
+commit 55a872790fc30b2d624a34e1fd9fce9521df26fb
+Author: delivery-harness <delivery-harness@users.noreply.invalid>
+Date:   2026-12-19T15:21:56+03:00
+
+larkspur-pantry-app v2.0.0: mold for change larkspur-change-1
+
+Refs #8 · run 01a28e01-d408-72d4-8ad6-780cafb77ff3
+
+commit 148a585e4de329dfa792c2b68bc5d92b06782ea3
+Author: delivery-harness <delivery-harness@users.noreply.invalid>
+Date:   2026-12-19T15:42:47+03:00
+
+larkspur-pantry-app v2.0.0: change larkspur-change-1 (gate 13/24)
+
+Refs #8 · run 01a28e01-d408-72d4-8ad6-780cafb77ff3
+
+commit 02ef9c1f459d972001bf35e3972431fb72f3cbe5
+Author: delivery-harness <delivery-harness@users.noreply.invalid>
+Date:   2026-12-19T15:43:12+03:00
+
+Close #8
+
