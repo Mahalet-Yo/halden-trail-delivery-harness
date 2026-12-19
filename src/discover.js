@@ -93,6 +93,21 @@ export async function discoverGeneric(order, fw, { productId, conversationLog })
 
   // Round 0: the suggested questions the scenario offers are free signal.
   const suggested = people.flatMap((p) => p.suggested.slice(0, 5).map((q) => ({ persona_id: p.id, question: q, why: 'suggested by the scenario' })));
+  // Standard questions every client gets, plainly put (Larkspur runs 1 and 3: the same 3 of 7 hidden
+  // requirements were never disclosed; long multi-part questions got generic answers, and nobody asked
+  // the money person for a refund limit or about a whole order that never arrived).
+  if (people.length) {
+    const money = people.find((p) => /account|financ|money|refund|billing|payment|credit/i.test(`${p.role} ${p.about}`)) || people[0];
+    const lead = people.find((p) => p !== money && /lead|manag|operat|support|owner|head|customer/i.test(`${p.role} ${p.about}`)) || people.find((p) => p !== money) || money;
+    const std = [
+      [money, 'Is there an amount above which a refund or credit needs someone to approve it first?'],
+      [money, 'What should happen when a customer says the whole order never arrived and wants all their money back?'],
+      [money, 'Are there orders that must never be refunded or credited without a review?'],
+      [lead, 'Which requests must always go to a person instead of being done automatically?'],
+      [lead, 'What should happen when the same customer writes about the same problem twice?'],
+    ];
+    for (const [p, q] of std) if (!suggested.some((s) => s.question === q)) suggested.push({ persona_id: p.id, question: q, why: 'standard question' });
+  }
   if (!available()) {
     await pool(suggested, 4, (x) => ask(x, 0));
     for (const p of people) await ask({ persona_id: p.id, question: `As ${p.role || 'part of the team'}, what must the software do for you, which rules must it follow exactly (with numbers), and what must always go to a person?`, why: 'fallback: no model configured' }, 0);

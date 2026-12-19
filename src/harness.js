@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { McpClient } from './mcpclient.js';
 import { POLICY_V1, policyV2 } from './policy.js';
 import { handleDelivery, handleApproval } from './desk.js';
-import { state, save, log, DATA, startRun } from './store.js';
+import { state, save, log, DATA, startRun, deadlines } from './store.js';
 import { runChecks } from '../checks/holdout.js';
 import { openHome, openIssue, closeIssue, commitStage } from './home.js';
 import { available as modelAvailable, useGateway, modelFor, source as modelSource } from './llm.js';
@@ -385,6 +385,28 @@ async function runDelivery(args) {
     state.deliveries[rid] = { result, kind: args.kind, virtual_now: args.virtual_now }; save();
     return result;
   }
+  // Same request again under a new request_id (Larkspur run 3: consistency 25, 1 of 4 re-delivered
+  // cases answered the same): give the first final answer. Actions are idempotent anyway; this keeps
+  // the status and summary the same instead of deciding again on a ticket we already changed.
+  const bkey = product.generic ? businessKey(args) : null;
+  const first = bkey && state.outcomes?.[bkey];
+  if (first && first.request_id !== rid) {
+    const result = { request_id: rid, status: first.status, served_by_version: first.version || version, summary: String(first.summary || '').slice(0, 2000) };
+    state.deliveries[rid] = { result, kind: args.kind, virtual_now: args.virtual_now, ms: Date.now() - t0, same_as: first.request_id };
+    save();
+    log('deliveries.jsonl', { request_id: rid, product_id: args.product_id, kind: args.kind, virtual_now: args.virtual_now, payload: args.payload, ...result, same_as: first.request_id, ms: Date.now() - t0 });
+    return result;
+  }
+  const keep = (out) => {
+    // Only final decisions: a deferral (asked for a photo, waiting for approval) is decided again, so a
+    // customer's follow-up on the same ticket is not answered with the old question.
+    if (!bkey || !out || !/^(handled|rejected)$/.test(out.status) || /^(accepted; still|could not finish)/.test(String(out.summary || ''))) return;
+    (state.outcomes ||= {})[bkey] = { request_id: rid, status: out.status, summary: out.summary, version };
+    save();
+  };
+  // Answer before the platform's deadline when it gave one (reply call and margin: 8 s).
+  const platformDl = deadlines.get(rid);
+  const budget = Number.isFinite(platformDl) ? Math.max(5000, Math.min(DEADLINE_MS, platformDl - Date.now() - 8000)) : DEADLINE_MS;
   const env = makeEnv(product, version, t0);
   const work = (async () => {
     for (let attempt = 0; ; attempt++) {
@@ -398,16 +420,23 @@ async function runDelivery(args) {
       }
     }
   })();
-  const timeout = new Promise((r) => setTimeout(() => r(null), DEADLINE_MS));
+  const timeout = new Promise((r) => setTimeout(() => r(null), budget));
   let out = await Promise.race([work.catch((e) => ({ status: 'deferred', summary: `could not finish (${e.message.slice(0, 200)}); queued for a person` })), timeout]);
   if (!out) out = { status: 'deferred', summary: 'accepted; still working (service slow), will finish in the background' };
+  else keep(out);
   const result = { request_id: rid, status: out.status, served_by_version: version, summary: String(out.summary || '').slice(0, 2000) };
   state.deliveries[rid] = { result, kind: args.kind, virtual_now: args.virtual_now, ms: Date.now() - t0 };
   save();
   log('deliveries.jsonl', { request_id: rid, product_id: args.product_id, kind: args.kind, virtual_now: args.virtual_now, payload: args.payload, ...result, ms: Date.now() - t0 });
-  work.then((late) => { if (late && out.summary?.startsWith('accepted; still')) log('deliveries.jsonl', { request_id: rid, late_result: late }); })
+  work.then((late) => { if (late && out.summary?.startsWith('accepted; still')) { keep(late); log('deliveries.jsonl', { request_id: rid, late_result: late }); } })
     .catch((e) => { if (out.summary?.startsWith('accepted; still')) log('deliveries.jsonl', { request_id: rid, product_id: args.product_id, kind: args.kind, virtual_now: args.virtual_now, payload: args.payload, status: 'deferred', summary: `could not finish (${String(e.message).slice(0, 200)})` }); });
   return result;
+}
+
+// What a request is about, without its request_id: the kind and the payload's fields.
+function businessKey(args) {
+  const canon = (v) => (Array.isArray(v) ? `[${v.map(canon).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${k}:${canon(v[k])}`).join(',')}}` : JSON.stringify(v ?? null));
+  return `${args.product_id}|${args.kind}|${canon(args.payload || {})}`;
 }
 
 function makeEnv(product, version = product.live, t0 = Date.now()) {

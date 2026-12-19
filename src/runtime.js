@@ -40,6 +40,8 @@ export async function loadApp(file) {
 
 // Amounts: the mold says whether a money tool's amount field is in cents or units.
 const toMajor = (amount, unit) => (unit === 'cents' ? Number(amount) / 100 : Number(amount));
+// Reference reads shared by every delivery of a product (cutoffs, policy pages), with the time read.
+const STATIC = new Map();
 
 export function makeIo({ product, version, mold, world, delivery, approval = null, fixtures = null, record = null, extractCache = null }) {
   const svc = mold.services || {};
@@ -101,7 +103,17 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
         remember(r);
         return r;
       }
-      try { const r = shapeResult(tool, await world.call(tool, args)); remember(r); return r; }
+      // Reference reads (no arguments, or policy and cutoff pages) do not change during a shift: keep
+      // them 10 minutes (Larkspur run 3: kitchen_get_cutoffs took 6.6 s on average, on every ticket).
+      const ref = /(^|_)(polic(y|ies)|cutoffs?|config|settings?|catalog|menu|fees?|rates?)(_|$)/i.test(tool) && !/(^|_)(search|find|queue|inbox|open|pending|recent)(_|$)/i.test(tool);
+      const ck = ref ? `${product}|${tool}|${canon(args || {})}` : null;
+      const hit = ck && STATIC.get(ck);
+      if (hit && Date.now() - hit.at < 600000) { const r = shapeResult(tool, JSON.parse(hit.json)); remember(r); return r; }
+      try {
+        const raw = await world.call(tool, args);
+        if (ck && raw != null) STATIC.set(ck, { at: Date.now(), json: JSON.stringify(raw) });
+        const r = shapeResult(tool, raw); remember(r); return r;
+      }
       catch (e) { if (e.toolError && notFound(e.message)) return null; throw e; }
     },
 

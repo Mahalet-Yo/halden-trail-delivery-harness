@@ -4,7 +4,7 @@
 import { McpClient } from './mcpclient.js';
 import { runTool, handleRpc, once, TOOL_NAMES, handleWorldEvent } from './frontdoor.js';
 import { describe } from './harness.js';
-import { log } from './store.js';
+import { log, deadlines } from './store.js';
 
 const BASE = (process.env.SIMHOURS_URL || 'https://simhours.10academy.org').replace(/\/$/, '');
 const POLLERS = Math.min(Number(process.env.RELAY_POLLERS || 3), 4); // at most 4 concurrent polls
@@ -60,6 +60,11 @@ async function onItem(_poller, item) {
   // A repeated message (same message_id, or the same webhook_id under a new message) returns the first result.
   const wid = pickId(item, 'webhook_id', 'webhook-id');
   const key = wid ? `mcp:${wid}` : `relay:${mid}`;
+  // The platform's own deadline for this message (Larkspur run 3: it allows 60 s from sent_at; the item
+  // reached us ~4 s late and our fixed 50 s budget plus the reply ran past it on most tickets).
+  const dl = Number(item?.deadline_ms) || Date.parse(item?.deadline || '');
+  const rid = item?.args?.request_id ?? findCall(item)?.args?.request_id;
+  if (Number.isFinite(dl) && rid != null) { deadlines.set(String(rid), dl); if (deadlines.size > 5000) deadlines.delete(deadlines.keys().next().value); }
   let reply;
   try { reply = { message_id: mid, output: await once(key, () => handle(item)) }; }
   catch (e) { reply = { message_id: mid, error: { code: e.code || 'internal_error', message: String(e.message).slice(0, 300) } }; log('errors.jsonl', { where: 'relay', message_id: mid, error: e.stack }); }

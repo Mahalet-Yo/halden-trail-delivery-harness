@@ -2,6 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+// Platform deadlines by request_id (epoch ms), set by the relay, read by deliver.
+export const deadlines = new Map();
 export const DATA = path.resolve(process.env.DATA_DIR || process.env.SIMHOURS_WORKDIR || 'data');
 fs.mkdirSync(DATA, { recursive: true });
 const FILE = path.join(DATA, 'state.json');
