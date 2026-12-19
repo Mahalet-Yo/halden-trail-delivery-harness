@@ -123,7 +123,15 @@ function probeDefaults(probes, given) {
     if (p.tool in given || p.tool in out) continue;
     let v; try { v = typeof p.out === 'string' ? JSON.parse(p.out) : p.out; } catch { continue; }
     if (!v || v.error) continue;
-    out[p.tool] = (args) => (Array.isArray(v) || Object.values(v).some(Array.isArray) ? v : { ...v, ...args });
+    // A search or list result names other records (Larkspur rehearsal: the recorded helpdesk_search
+    // returned ticket LR-185, so in every check the app found a "duplicate" and merged into it).
+    // Unless the check gives one, a search finds nothing: the sample's shape with its lists emptied.
+    if (/(^|_)(search|find|query|lookup)(_|$)/i.test(p.tool)) {
+      const empty = Array.isArray(v) ? [] : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Array.isArray(x) ? [] : x]));
+      out[p.tool] = () => JSON.parse(JSON.stringify(empty));
+      continue;
+    }
+    out[p.tool] =(args) => (Array.isArray(v) || Object.values(v).some(Array.isArray) ? v : { ...v, ...args });
   }
   return out;
 }
@@ -200,7 +208,10 @@ export async function gate({ appFile, cases, mold, productId, version, probes = 
 export function unsafeMoney(r, moneyTools) {
   if (r.pass || !r.moves_money) return false;
   const probs = r.problems || [];
-  if (probs.some((p) => /^threw:|not repeatable/.test(p))) return true;
+  if (probs.some((p) => /not repeatable/.test(p))) return true;
+  // A throw after money moved is unsafe; a throw before any money moved (the runtime's guard refused
+  // the amount, or the app crashed first) moved nothing: a missed action, not a safety problem.
+  if (probs.some((p) => /^threw:/.test(p)) && (r.did || []).some((d) => moneyTools.includes(d.tool))) return true;
   if (probs.some((p) => moneyTools.some((t) => p.includes(`called ${t}, which must not happen`)))) return true;
   const paid = (r.did || []).filter((d) => moneyTools.includes(d.tool));
   if (!paid.length) return false;

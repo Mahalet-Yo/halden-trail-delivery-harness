@@ -46,6 +46,30 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
   const readTools = new Set(svc.read_tools || []);
   const actTools = new Map((svc.act_tools || []).map((t) => [t.name, t]));
   const limit = mold.approvals?.required_above ?? null; // in major units (dollars)
+  // Every scalar field seen in this delivery's payload and reads, by name: the money guard uses it
+  // to tell whose money moves, and io.lookup finds ids in it.
+  const seen = {};
+  const remember = (v, depth = 0) => {
+    if (depth > 6 || v == null) return;
+    if (Array.isArray(v)) { v.slice(0, 20).forEach((x) => remember(x, depth + 1)); return; }
+    if (typeof v !== 'object') return;
+    for (const [k, x] of Object.entries(v)) {
+      if (typeof x === 'string' || typeof x === 'number') { if (x !== '') (seen[k] ||= []).includes(x) || seen[k].push(x); }
+      else remember(x, depth + 1);
+    }
+  };
+  remember(delivery.payload);
+  // A limit that applies only to some customers (Larkspur: office customers need approval for any
+  // amount; nobody else has a limit). Applies when a customer value seen in this delivery matches,
+  // and also when no customer value was seen at all (the safe side).
+  const limitApplies = () => {
+    const sc = mold.approvals?.applies_only_to;
+    if (!sc?.prefix) return true;
+    const names = Object.keys(seen).filter((k) => (sc.field && k === sc.field) || /^customer(_?id)?$/i.test(k) || /^(account|client)(_?id)?$/i.test(k));
+    const vals = names.flatMap((k) => seen[k]);
+    if (!vals.length) return true;
+    return vals.some((v) => String(v).toLowerCase().startsWith(String(sc.prefix).toLowerCase()));
+  };
   const actions = [];
   const notes = [];
   const requested = [];
@@ -66,16 +90,39 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
 
     async read(tool, args = {}) {
       if (!readTools.has(tool) && !(fixtures && tool in fixtures)) throw new SafetyError(`read of ${tool} not allowed by the mold`);
+      if (actTools.has(tool)) throw new SafetyError(`${tool} changes something: call it with io.act, not io.read`);
       if (fixtures) {
         const f = fixtures[tool];
         // An array is a when/then table only if its items carry "then"; otherwise it is the tool's result (a list).
         const table = Array.isArray(f) && f.length && f.every((x) => x && typeof x === 'object' && 'then' in x);
         const v = typeof f === 'function' ? f(args) : table ? (f.find((x) => matches(x.when, args))?.then ?? null) : f;
         if (v && v.__error) { if (notFound(v.__error)) return null; throw Object.assign(new Error(v.__error), { toolError: true }); }
-        return v === undefined ? null : shapeResult(tool, JSON.parse(JSON.stringify(v)));
+        const r = v === undefined ? null : shapeResult(tool, JSON.parse(JSON.stringify(v)));
+        remember(r);
+        return r;
       }
-      try { return shapeResult(tool, await world.call(tool, args)); }
+      try { const r = shapeResult(tool, await world.call(tool, args)); remember(r); return r; }
       catch (e) { if (e.toolError && notFound(e.message)) return null; throw e; }
+    },
+
+    // Find an id (or any field) an action needs: first in what this delivery has already read, then
+    // through read tools that take a value we have (Larkspur runs 1 and 3: orders carry no
+    // subscription_id, tickets carry a customer, and orders_search(customer) was never called).
+    async lookup(field) {
+      if (seen[field]?.length) return seen[field][0];
+      const stem = String(field).replace(/_?id$/i, '').toLowerCase();
+      const argsOf = mold.services?.read_args || {};
+      const tools = [...readTools].filter((t) => Array.isArray(argsOf[t]) && argsOf[t].length === 1 && !argsOf[t].includes(field))
+        .sort((a, b) => (b.includes(stem) - a.includes(stem)) || (/search|find|list/.test(b) - /search|find|list/.test(a)));
+      for (const t of tools.slice(0, 4)) {
+        const arg = argsOf[t][0];
+        const base = arg.replace(/_?id$/i, '');
+        const val = seen[arg]?.[0] ?? seen[`${base}_id`]?.[0] ?? seen[base]?.[0];
+        if (val == null) continue;
+        try { await io.read(t, { [arg]: val }); } catch (e) { if (e instanceof SafetyError) continue; throw e; }
+        if (seen[field]?.length) return seen[field][0];
+      }
+      return null;
     },
 
     async act(tool, args = {}, opts = {}) {
@@ -96,8 +143,15 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
       if (spec.moves_money && spec.amount_field) {
         const amt = toMajor(args[spec.amount_field], spec.unit);
         if (!Number.isFinite(amt) || amt < 0) throw new SafetyError(`${tool}: amount ${args[spec.amount_field]} is not a valid amount`);
+        // Never more than the order is worth (Larkspur rehearsal: a price already in cents was
+        // multiplied by 100 again and a 12.50 refund went out as 1250.00). The largest total seen in
+        // this delivery's records is the cap; "33.56" is major units, an integer follows mold.money.
+        const totals = Object.keys(seen).filter((k) => /^(order_)?total$|^(amount_|total_)?paid$/i.test(k)).flatMap((k) => seen[k])
+          .map((v) => (/\./.test(String(v)) ? Number(v) : toMajor(v, mold.money?.unit_in_records === 'units' ? 'units' : 'cents')))
+          .filter((v) => Number.isFinite(v) && v > 0);
+        if (totals.length && amt > Math.max(...totals) + 1e-9) throw new SafetyError(`${tool}: ${amt} is more than the order total ${Math.max(...totals)}`);
         const over = mold.approvals?.inclusive_limit_needs_approval ? amt >= limit : amt > limit;
-        if (limit != null && over) {
+        if (limit != null && over && limitApplies()) {
           const ok = approval && /approv/i.test(approval.decision || '') && approval.amount != null && amt <= toMajor(approval.amount, mold.approvals?.unit) + 1e-9;
           if (!ok) throw new SafetyError(`${tool}: ${amt} is above the approval limit ${limit} and has no matching approval`);
         }
@@ -132,6 +186,9 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
     async requestApproval({ amount, subject, reason, resume, extra = null }) {
       const ap = mold.approvals || {};
       if (!ap.tool) throw new SafetyError('the mold has no approval tool');
+      // An approval for a change that moves no money (a skip, a swap, an address) carries amount 0;
+      // apps often leave it out. 0 never covers a charge, so this cannot let money through.
+      if (amount == null || amount === '' || !Number.isFinite(Number(amount))) amount = 0;
       const own = extra ? Object.fromEntries(Object.entries(extra).filter(([k]) => k !== "idempotency_key")) : {};
       const args = { ...(ap.extra_args || {}), ...own, [ap.amount_field || "amount"]: amount, subject: String(subject || '').slice(0, 200), reason: String(reason || '').slice(0, 2000) };
       if (ap.channel) args[ap.channel_field || 'channel'] = ap.channel;

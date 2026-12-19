@@ -71,7 +71,7 @@ function loadPrevious(pid, order) {
 }
 
 // Build, gate and return {code, appFile, gate, cases}. Builder sees rule ids only on failure.
-async function buildAndGate({ order, pid, version, mold, tools, probes, previous, cases, setStage, startedAt = Date.now() }) {
+export async function buildAndGate({ order, pid, version, mold, tools, probes, previous, cases, setStage, startedAt = Date.now() }) {
   let feedback = null, last = null;
   for (let attempt = 0; keepBuilding(attempt, last, startedAt); attempt++) {
     if (attempt === MAX_BUILDS) log('ledger/gate.jsonl', { product: pid, version, step: 'extra attempts', note: `best attempt still fails ${last ? last.gate.moneyFails + ' money checks' : 'to load'}; trying again until ${BUILD_DEADLINE_MIN} min after the order` });
