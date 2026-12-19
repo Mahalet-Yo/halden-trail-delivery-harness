@@ -6,6 +6,24 @@ import { recordShape } from './shapes.js';
 const TRANSIENT = /\b(503|502|504|429|unavailable|temporar|timeout|timed out|ECONNRESET|ECONNREFUSED|fetch failed|socket hang up|try again|overloaded)\b/i;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// One throttle per token for world tool calls (Larkspur run 6: the world answered 429 "too many
+// requests; slow down" and every delivery and recovery retried within half a second, so almost
+// every call was refused). At most WORLD_CONCURRENCY calls in flight; a 429 pauses all of them,
+// longer each time, and successes shorten the pause again.
+const THROTTLES = new Map();
+function throttleFor(token) {
+  if (!THROTTLES.has(token)) THROTTLES.set(token, { inflight: 0, max: Number(process.env.WORLD_CONCURRENCY || 4), until: 0, strikes: 0 });
+  return THROTTLES.get(token);
+}
+async function acquire(t, deadline) {
+  for (;;) {
+    const wait = Math.max(0, t.until - Date.now());
+    if (!wait && t.inflight < t.max) { t.inflight++; return; }
+    if (deadline && Date.now() + Math.max(wait, 100) > deadline - 3000) { const e = new Error('world busy: no slot before the deadline (rate limited)'); e.name = 'TimeoutError'; throw e; }
+    await sleep(wait || 100);
+  }
+}
+
 export class McpClient {
   constructor(url, token, label = 'world', { quiet = false, timeoutMs = 30000 } = {}) {
     this.url = url; this.token = token; this.label = label; this.quiet = quiet; this.timeoutMs = timeoutMs;
@@ -81,10 +99,16 @@ export class McpClient {
     let attempt = 0;
     for (;;) {
       const t0 = Date.now();
+      const th = this.quiet ? null : throttleFor(this.token);
+      let held = false;
       try {
         await this.init();
         const shaped = this.shape(name, args);
-        const r = await this.rpc('tools/call', { name, arguments: shaped }, false, timeoutMs || this.timeoutMs);
+        if (th) { await acquire(th, deadline); held = true; }
+        let r;
+        try { r = await this.rpc('tools/call', { name, arguments: shaped }, false, timeoutMs || this.timeoutMs); }
+        finally { if (held) { th.inflight--; held = false; } }
+        if (th && th.strikes) th.strikes = Math.max(0, th.strikes - 1);
         const text = (r?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
         if (r?.isError) { const e = new Error(`${name} error: ${text.slice(0, 500)}`); e.toolError = true; e.text = text; throw e; }
         let out = r?.structuredContent;
@@ -105,8 +129,10 @@ export class McpClient {
         log(this.quiet ? 'relay.jsonl' : 'world.jsonl', { label: this.label, tool: name, ms: Date.now() - t0, ok: false, error: String(e.message || e), ...(this.quiet ? {} : { args }) });
         if (e.status === 404 || /session/i.test(e.message || '')) { this.sid = null; this.initP = null; }
         const transient = TRANSIENT.test(e.message || '') || e.status >= 500 || e.name === 'TimeoutError';
+        const limited = /\b429\b|rate_limited|too many requests/i.test(e.message || '');
+        if (th && limited) { th.strikes = Math.min(th.strikes + 1, 6); th.until = Math.max(th.until, Date.now() + Math.min(500 * 2 ** th.strikes, 15000)); }
         if (!transient || attempt >= retries || (deadline && Date.now() > deadline - 3000)) throw e;
-        await sleep(Math.min(500 * 2 ** attempt, 5000));
+        await sleep(limited ? 200 : Math.min(500 * 2 ** attempt, 5000));
         attempt++;
       }
     }
