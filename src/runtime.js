@@ -157,7 +157,7 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
       // approved charge was dropped). Route it through requestApproval with the delivery's fields.
       if (tool === mold.approvals?.tool && !opts.viaRequest) {
         const amtField = mold.approvals.amount_field || 'amount';
-        const resume = { ...(typeof io.payload === 'object' ? io.payload : {}), kind: io.kind, amount: args[amtField], approval_args: args };
+        const resume = enrichResume({ ...(typeof io.payload === 'object' ? io.payload : {}), kind: io.kind, amount: args[amtField], approval_args: args });
         return io.requestApproval({ amount: args[amtField], subject: args.subject ?? args.summary, reason: args.reason ?? args.summary, resume, extra: args });
       }
       const spec = actTools.get(tool);
@@ -318,6 +318,20 @@ export function writeAppFile(dir, code) {
   const f = path.join(dir, 'app.mjs');
   fs.writeFileSync(f, code);
   return f;
+}
+
+// What an approval was for, read from the approval request's own words, for apps whose approval step
+// reads resume.action and resume.item (Larkspur run 4: the app called the approval tool directly, the
+// rerouted resume had no action, and every approved refund replied "processed" with no payment).
+export function enrichResume(resume) {
+  if (!resume || typeof resume !== 'object') return resume;
+  const a = resume.approval_args || {};
+  const out = { ...resume };
+  for (const text of [String(a.subject || ''), String(a.reason || ''), String(a.text || '')]) {
+    if (out.action == null) { if (/\brefund/i.test(text)) out.action = 'refund'; else if (/\bcredit/i.test(text)) out.action = 'credit'; }
+    if (out.item == null) { const m = text.match(/\b(?:missing|spoiled)\s+(?:item\s+)?([a-z][a-z -]{0,40}?)\s*(?:\bfrom\b|$|[.,;:(])/i); if (m && m[1].trim()) out.item = m[1].trim(); }
+  }
+  return out;
 }
 
 export { sha, canon };

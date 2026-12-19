@@ -8,7 +8,7 @@ import { chat, BudgetError } from './llm.js';
 import { discoverGeneric, compileMold, normaliseMold, catalog } from './discover.js';
 import { writeApp, syntaxCheck } from './build.js';
 import { writeChecks, gate, verdict, builderFeedback, mutationTest, referee } from './examiner.js';
-import { runApp, loadApp, writeAppFile, SafetyError } from './runtime.js';
+import { runApp, loadApp, writeAppFile, SafetyError, enrichResume } from './runtime.js';
 import { openHome, openIssue, closeIssue, commitStage } from './home.js';
 import { state, save, log, DATA, withLock } from './store.js';
 
@@ -250,6 +250,18 @@ export function onApprovalEvent(product, data, world, args = {}) {
   const id = String(data.approval_id ?? data.id ?? '');
   return withLock(`approval:${id}`, () => approvalOnce(product, id, data, world, args));
 }
+
+// Approval steps that ran without knowing what to do (summary "undefined executed"): run them again
+// with the enriched resume, so the approved money moves (Larkspur run 4: LK-20, LK-26, LK-36).
+export async function redoBrokenApprovals(product, world) {
+  const done = state.approvalsDone || {};
+  for (const [id, note] of Object.entries(done)) {
+    if (!/^approved: .*undefined executed/.test(String(note)) || state.approvals[id]?.redone) continue;
+    state.approvals[id].redone = true; delete done[id]; save();
+    const r = await onApprovalEvent(product, { approval_id: id, decision: 'approved' }, world, { request_id: `redo:${id}` }).catch((e) => ({ status: 'error', summary: e.message }));
+    log('deliveries.jsonl', { request_id: `redo:${id}`, kind: 'approval.redo', status: r.status, summary: r.summary });
+  }
+}
 async function approvalOnce(product, id, data, world, args) {
   const pend = state.approvals[id];
   if (!pend) return { status: 'handled', summary: `approval ${id}: not one of ours, or already settled` };
@@ -258,7 +270,7 @@ async function approvalOnce(product, id, data, world, args) {
   const decision = String(data.decision ?? data.status ?? data.outcome ?? '').toLowerCase();
   const v = product.versions[pend.version] || product.versions[product.live];
   const mod = await loadApp(v.appFile);
-  const r = await runApp(mod, { product: product.product_id, version: v.version, mold: v.mold, world, delivery: { kind: 'approval.decided', request_id: args.request_id || `approval:${id}`, virtual_now: args.virtual_now, payload: data }, approval: { approval_id: id, decision, amount: pend.amount, resume: pend.resume } });
+  const r = await runApp(mod, { product: product.product_id, version: v.version, mold: v.mold, world, delivery: { kind: 'approval.decided', request_id: args.request_id || `approval:${id}`, virtual_now: args.virtual_now, payload: data }, approval: { approval_id: id, decision, amount: pend.amount, resume: enrichResume(pend.resume) } });
   state.approvalsDone[id] = `${decision}: ${r.summary}`.slice(0, 300);
   pend.state = decision; save();
   return { status: r.status, summary: r.summary };

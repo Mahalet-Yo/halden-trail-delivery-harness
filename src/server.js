@@ -4,7 +4,7 @@
 import http from 'node:http';
 import { handleRpc, once, verifyStandard, handleWorldEvent } from './frontdoor.js';
 import { startRelay } from './relay.js';
-import { recoverFailed, retryOrder } from './harness.js';
+import { recoverFailed, retryOrder, redoApprovals } from './harness.js';
 import { state, save, log } from './store.js';
 
 const PORT = Number(process.env.PORT || 8787);
@@ -66,6 +66,7 @@ server.requestTimeout = 0; server.headersTimeout = 0;
 server.listen(PORT, () => console.log(`front door on http://localhost:${PORT}/mcp  (signing ${SECRET ? 'on' : 'OFF'}${RELAY_KEY ? ', relay on' : ''})`));
 if (RELAY_KEY) startRelay(RELAY_KEY);
 if (process.env.RETRY_ORDER) setTimeout(() => retryOrder(process.env.RETRY_ORDER), 2000);
+setTimeout(() => redoApprovals().catch(() => {}), 8000);
 // Finish deliveries that failed (after a restart, and every minute while running).
 let recovering = false;
 const recover = () => { if (recovering) return; recovering = true; recoverFailed().catch((e) => log('errors.jsonl', { where: 'recover', error: e.message })).finally(() => { recovering = false; }); };

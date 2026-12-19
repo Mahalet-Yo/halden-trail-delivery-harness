@@ -10,7 +10,7 @@ import { state, save, log, DATA, startRun, deadlines } from './store.js';
 import { runChecks } from '../checks/holdout.js';
 import { openHome, openIssue, closeIssue, commitStage } from './home.js';
 import { available as modelAvailable, useGateway, modelFor, source as modelSource } from './llm.js';
-import { runNewGeneric, runChangeGeneric, serveGeneric, onApprovalEvent, SafetyError } from './generic.js';
+import { runNewGeneric, runChangeGeneric, serveGeneric, onApprovalEvent, redoBrokenApprovals, SafetyError } from './generic.js';
 
 export const HARNESS = { name: 'verified-delivery-harness', version: '0.2.0' };
 const REPO_URL = process.env.REPO_URL || 'https://github.com/Mahalet-Yo/halden-trail-delivery-harness';
@@ -431,6 +431,14 @@ async function runDelivery(args) {
   work.then((late) => { if (late && out.summary?.startsWith('accepted; still')) { keep(late); log('deliveries.jsonl', { request_id: rid, late_result: late }); } })
     .catch((e) => { if (out.summary?.startsWith('accepted; still')) log('deliveries.jsonl', { request_id: rid, product_id: args.product_id, kind: args.kind, virtual_now: args.virtual_now, payload: args.payload, status: 'deferred', summary: `could not finish (${String(e.message).slice(0, 200)})` }); });
   return result;
+}
+
+// On start: approval steps that ran without knowing what to do are run again (see redoBrokenApprovals).
+export async function redoApprovals() {
+  for (const p of Object.values(state.products || {})) {
+    if (!p.generic || !p.live || p.synthetic || !realWorld(p.world)) continue;
+    try { await redoBrokenApprovals(p, makeEnv(p).world); } catch (e) { log('errors.jsonl', { where: 'redo approvals', error: e.message }); }
+  }
 }
 
 // What a request is about, without its request_id: the kind and the payload's fields.
