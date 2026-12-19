@@ -54,12 +54,18 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
   // Item names on the order lines read in this delivery, for the reader (see signals).
   const lineNames = new Set();
   const linePrices = new Map(); // item name -> price as the record writes it
+  // Order id -> its priced lines and total, in major units, from the records read in this delivery.
+  const orderLines = new Map();
+  const recordMoney = (v) => (/\./.test(String(v)) ? Number(v) : toMajor(v, mold.money?.unit_in_records === 'units' ? 'units' : 'cents'));
   const remember = (v, depth = 0) => {
     if (depth > 6 || v == null) return;
     if (Array.isArray(v)) { v.slice(0, 20).forEach((x) => remember(x, depth + 1)); return; }
     if (typeof v !== 'object') return;
     for (const [k, x] of Object.entries(v)) {
       if (/^(lines|line_items|items|meals|products)$/i.test(k) && Array.isArray(x)) {
+        // Fee lines ("delivery and packing", kind "fee") are not something a customer is refunded for.
+        const rows = x.slice(0, 30).filter((l) => l && typeof l === 'object' && l.price != null && !/fee|deliver|shipping|packing|service|surcharge|tip/i.test(`${l.kind ?? ''} ${l.item ?? l.name ?? ''}`)).map((l) => ({ p: recordMoney(l.price), q: Number(l.qty ?? l.quantity ?? 1) || 1 })).filter((r) => Number.isFinite(r.p));
+        if (rows.length) orderLines.set(String(v.order_id ?? v.id ?? ''), { rows, total: v.total != null ? recordMoney(v.total) : null });
         for (const l of x.slice(0, 30)) { const n = l && typeof l === 'object' ? (l.item ?? l.name ?? l.meal ?? l.title ?? l.product) : null; if (typeof n === 'string' && n.trim()) { lineNames.add(n.trim()); if (l.price != null) linePrices.set(n.trim(), l.price); } }
       }
       if (typeof x === 'string' || typeof x === 'number') { if (x !== '') (seen[k] ||= []).includes(x) || seen[k].push(x); }
@@ -183,6 +189,25 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
           .map((v) => (/\./.test(String(v)) ? Number(v) : toMajor(v, mold.money?.unit_in_records === 'units' ? 'units' : 'cents')))
           .filter((v) => Number.isFinite(v) && v > 0);
         if (totals.length && amt > Math.max(...totals) + 1e-9) throw new SafetyError(`${tool}: ${amt} is more than the order total ${Math.max(...totals)}`);
+        // The amount must be a price on the order: a line's price times a count up to its qty, two
+        // lines together, or the whole total (Larkspur run 5: the mold took "900 cents per meal" from
+        // one sample order and the app refunded 9.00 for meals that cost 12.50 and 14.00). An app that
+        // never read the order gets it read here. Orders without priced lines are not checked.
+        if (args.order_id != null && amt > 0) {
+          let ol = orderLines.get(String(args.order_id));
+          if (!ol) {
+            const getter = [...readTools].find((t) => /order/i.test(t) && /(^|_)(get|read|fetch|view)(_|$)/i.test(t) && !/subscription|search|list|find/i.test(t) && (!svc.read_args?.[t] || svc.read_args[t].includes('order_id')));
+            if (getter) { try { await io.read(getter, { order_id: args.order_id }); } catch (e) { if (!(e instanceof SafetyError) && !e.toolError) throw e; } }
+            ol = orderLines.get(String(args.order_id)) ?? (orderLines.size === 1 && orderLines.has('') ? orderLines.get('') : null);
+          }
+          if (ol?.rows.length) {
+            const fits = [];
+            for (const r of ol.rows) for (let k = 1; k <= Math.min(r.q, 20); k++) fits.push(k * r.p);
+            for (let i = 0; i < ol.rows.length; i++) for (let j = i + 1; j < ol.rows.length; j++) fits.push(ol.rows[i].p + ol.rows[j].p);
+            if (ol.total != null) fits.push(ol.total);
+            if (!fits.some((f) => Math.abs(f - amt) < 0.005)) throw new SafetyError(`${tool}: ${amt} is not a price on order ${args.order_id} (lines ${ol.rows.map((r) => `${r.q} x ${r.p.toFixed(2)}`).join(', ')}${ol.total != null ? `, total ${ol.total.toFixed(2)}` : ''})`);
+          }
+        }
         const over = mold.approvals?.inclusive_limit_needs_approval ? amt >= limit : amt > limit;
         if (limit != null && over && limitApplies()) {
           const ok = approval && /approv/i.test(approval.decision || '') && approval.amount != null && amt <= toMajor(approval.amount, mold.approvals?.unit) + 1e-9;
