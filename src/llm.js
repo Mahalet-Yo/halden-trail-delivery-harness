@@ -156,7 +156,9 @@ export async function chat(role, { system = '', user, json = false, maxTokens = 
   // Reasoning models (NVIDIA Nemotron) think before answering. Thinking pays for the mold, the app
   // and the checks; for reading a message or listing questions it only costs time and tokens.
   // The examiner stays without: rehearsal 4 showed it reasons until the cap on every call (20/20 at 11000 tokens).
-  const thinking = think ?? (role === 'builder' || ctx.stage === 'plan');
+  // MODEL_NO_THINK=1 turns reasoning off everywhere (Larkspur run 7: on the NVIDIA super model the
+  // builder's reasoning used the whole token budget and every app came back cut off).
+  const thinking = think ?? (!/^(1|true|yes)$/i.test(process.env.MODEL_NO_THINK || '') && (role === 'builder' || ctx.stage === 'plan'));
   const nvidia = /nvidia/i.test(src.base), openrouter = /openrouter/i.test(src.base);
   const budgetTokens = (nvidia || openrouter) && thinking ? maxTokens + Number(process.env.MODEL_THINK_TOKENS || 6000) : maxTokens;
   timeoutMs ||= Math.max(90000, budgetTokens * 45);
