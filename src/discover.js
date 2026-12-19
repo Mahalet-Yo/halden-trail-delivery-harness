@@ -265,7 +265,7 @@ const MOLD_SCHEMA = `{
 
 export async function compileMold(order, found, { productId }) {
   const out = await chat('analyst', {
-    system: 'You turn a client discovery record into a mold: the versioned source an app is built from. Use only what the request, documents, data probes and people\'s answers say. Where nobody said, choose the safest default and list it under "defaults" with a reason. Every rule carries its source. Tool names must come from the tool catalog exactly. Reply with JSON only.',
+    system: 'You turn a client discovery record into a mold: the versioned source an app is built from. Use only what the request, documents, data probes and people\'s answers say. Where nobody said, choose the safest default and list it under "defaults" with a reason. Every rule carries its source. Tool names must come from the tool catalog exactly. Data probes are single samples: never turn a value seen in one record (a price, a fee, a total, a date) into a fixed number in a rule; say where the value comes from instead (for example "the item\'s own line price on the order"). State a fixed amount only when a person or a document gives it. Reply with JSON only.',
     user: `${JSON.stringify({ request: order.request_text, client: order.client_name, people: found.people.map((p) => ({ id: p.id, role: p.role })), documents: found.docs.map((d) => ({ id: d.id, body: short(d.body, 8000) })), probes: found.probes, tool_catalog: found.tools, answers: found.asked.map((a) => ({ who: a.persona_id, q: a.question, a: a.answer ?? null })) })}\n\nWrite the mold as JSON with this shape:\n${MOLD_SCHEMA}`,
     json: true, maxTokens: 6000, ctx: { stage: 'plan', product: productId, step: 'mold' },
   });
