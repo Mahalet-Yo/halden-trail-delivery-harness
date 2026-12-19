@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chat } from './llm.js';
-import { state, save, log } from './store.js';
+import { state, save, log, DATA } from './store.js';
 
 export class SafetyError extends Error {}
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -188,6 +188,17 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
       const call = { ...args, ...(spec.idempotency === false ? {} : { idempotency_key: key }) };
       actions.push({ tool, args: call });
       if (record) return record(tool, call);
+      // Money for the same order and amount once per run, whatever the key or reason (Larkspur run 4:
+      // LK-11's 4.00 refund was paid on approval; the re-delivery was decided again under v2 and
+      // refunded again with a different reason; the world refused only because nothing remained).
+      const mkey = spec.moves_money && spec.amount_field ? `money|${args.order_id ?? args.account_id ?? args.customer ?? ''}|${args[spec.amount_field]}` : null;
+      if (mkey) {
+        const paid = paidThisRun();
+        if (paid.has(mkey)) throw new SafetyError(`${tool}: ${args[spec.amount_field]} for ${args.order_id ?? 'this order'} was already paid in this run`);
+        const r = await world.call(tool, call);
+        paid.add(mkey); (state.paid ||= []).push(mkey); save();
+        return r;
+      }
       return world.call(tool, call);
     },
 
@@ -335,3 +346,23 @@ export function enrichResume(resume) {
 }
 
 export { sha, canon };
+
+// Payments made in this run: from state, and on first use from the world log since the run started
+// (a restart must not forget what was already paid).
+let PAID = null;
+function paidThisRun() {
+  if (PAID && PAID.run === state.run_id) return PAID.set;
+  const set = new Set(state.paid || []);
+  try {
+    const since = state.run_started_at || '';
+    for (const line of fs.readFileSync(path.join(DATA, 'world.jsonl'), 'utf8').split('\n')) {
+      if (!line.includes('"ok":true') || !/"tool":"[a-z_]*(refund|credit)[a-z_]*"/.test(line)) continue;
+      let r; try { r = JSON.parse(line); } catch { continue; }
+      if (!r.ok || (since && r.at < since) || !/^app:/.test(String(r.label || ''))) continue;
+      const amt = r.args?.amount ?? r.args?.amount_cents;
+      set.add(`money|${r.args?.order_id ?? r.args?.account_id ?? r.args?.customer ?? ''}|${amt}`);
+    }
+  } catch { /* no log yet */ }
+  PAID = { run: state.run_id, set };
+  return set;
+}
