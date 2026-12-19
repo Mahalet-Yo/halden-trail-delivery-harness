@@ -7,6 +7,11 @@ import { startRelay } from './relay.js';
 import { recoverFailed, retryOrder, redoApprovals, redoRequests } from './harness.js';
 import { state, save, log } from './store.js';
 
+// Larkspur run 6: the process stopped twice mid-run with nothing in the logs (an uncaught error
+// ends Node). Log it and keep serving: one bad delivery must not take the endpoint down.
+process.on('unhandledRejection', (e) => { try { log('errors.jsonl', { where: 'unhandledRejection', error: String(e?.stack || e).slice(0, 2000) }); } catch {} console.error('unhandledRejection', e); });
+process.on('uncaughtException', (e) => { try { log('errors.jsonl', { where: 'uncaughtException', error: String(e?.stack || e).slice(0, 2000) }); } catch {} console.error('uncaughtException', e); });
+
 const PORT = Number(process.env.PORT || 8787);
 const SECRET = process.env.SIMHOURS_SIGNING_SECRET || process.env.SIMHOURS_SECRET || '';
 const RELAY_KEY = process.env.SIMHOURS_RELAY_KEY || '';

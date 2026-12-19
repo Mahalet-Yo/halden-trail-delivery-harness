@@ -15,8 +15,14 @@ if (Test-Path .env) {
 }
 if ($env:SIMHOURS_RELAY_KEY) {
   Write-Host "Relay mode: the harness connects out to Sim Hours. Register the endpoint with Transport: Relay." -ForegroundColor Green
-  node src/server.js
-  exit
+  # If the harness ever exits, start it again (state is saved; actions are idempotent). Its error
+  # output is kept in data\server-stderr.log (Larkspur run 6: it stopped twice with no record).
+  $ErrorActionPreference = 'Continue'
+  while ($true) {
+    cmd /c "node src\server.js 2>>data\server-stderr.log"
+    Write-Warning "Harness exited (code $LASTEXITCODE) at $((Get-Date).ToUniversalTime().ToString('HH:mm:ss')) UTC; restarting in 3 s. Errors: data\server-stderr.log"
+    Start-Sleep -Seconds 3
+  }
 }
 if (-not ($env:SIMHOURS_SIGNING_SECRET -or $env:SIMHOURS_SECRET)) { Write-Warning 'SIMHOURS_SIGNING_SECRET is not set: signatures are not checked. Fine for registering; set it in .env and restart before Check health.' }
 $cf = "$env:USERPROFILE\tools\cloudflared\cloudflared.exe"
