@@ -76,7 +76,7 @@ export async function discoverGeneric(order, fw, { productId, conversationLog })
     if (asked.some((x) => x.persona_id === persona_id && x.question === q)) return null;
     const rec = { round, persona_id, question: q, why: why || null };
     asked.push(rec);
-    try { const a = await fw.call('ask_person', { persona_id, question: q }); rec.answer = typeof a === 'string' ? a : a?.answer ?? JSON.stringify(a); }
+    try { const a = await fw.call('ask_person', { persona_id, question: q }, { timeoutMs: 120000, retries: 1 }); rec.answer = typeof a === 'string' ? a : a?.answer ?? JSON.stringify(a); }
     catch (e) { rec.error = e.message; }
     conversationLog?.(rec);
     return rec;

@@ -134,6 +134,21 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
         try { await io.read(t, { [arg]: val }); } catch (e) { if (e instanceof SafetyError) continue; throw e; }
         if (seen[field]?.length) return seen[field][0];
       }
+      // Last: a getter that takes this very id (orders_get_subscription(subscription_id)). Try the ids
+      // the delivery has (customer, order) as candidates; a read changes nothing, and only an id the
+      // world answers with a record is returned (Larkspur run 4: no record carried a subscription_id).
+      const getters = [...readTools].filter((t) => Array.isArray(argsOf[t]) && argsOf[t].length === 1 && argsOf[t][0] === field);
+      const cands = [...new Set(Object.entries(seen).filter(([k]) => /^(customer|customer_id|account_id|order_id|id)$/i.test(k)).flatMap(([, v]) => v))].slice(0, 4);
+      for (const t of getters) {
+        for (const c of cands) {
+          let r = null;
+          try { r = await io.read(t, { [field]: c }); } catch (e) { if (e instanceof SafetyError || e.toolError) continue; throw e; }
+          if (r && typeof r === 'object' && Object.values(r).some((x) => x != null && x !== '')) {
+            if (seen[field]?.length) return seen[field][0];
+            return c;
+          }
+        }
+      }
       return null;
     },
 
@@ -246,7 +261,19 @@ export function shapeResult(tool, v) {
   const out = { ...v };
   for (const [k, inner] of Object.entries(v)) {
     const key = k.toLowerCase().replace(/s$/, '');
-    if (isObj(inner) && words.includes(key) && !isDayMap(inner)) for (const [ik, iv] of Object.entries(inner)) if (!(ik in out)) out[ik] = iv;
+    if (isObj(inner) && words.includes(key) && !isDayMap(inner)) {
+      for (const [ik, iv] of Object.entries(inner)) if (!(ik in out)) out[ik] = iv;
+      // An empty field in the wrapped record that the top level fills (Larkspur run 4:
+      // helpdesk_get_ticket gives {text: "One meal was missing…", ticket: {text: ""}}; the app read
+      // ticket.text, the reader saw an empty message, and every ticket was deferred as "other").
+      const filled = { ...inner };
+      let changed = false;
+      for (const [ik, iv] of Object.entries(inner)) {
+        const top = v[ik];
+        if ((iv === '' || iv == null) && top != null && top !== '' && !isObj(top)) { filled[ik] = top; changed = true; }
+      }
+      if (changed) out[k] = filled;
+    }
     // A map of weekday -> "day HH:MM" (kitchen_get_cutoffs) also becomes a list apps can .find() on,
     // and keeps its day keys: cutoffs.thu and cutoffs.find(c => c.delivery_day === 'Thursday') both work.
     if (isDayMap(inner)) out[k] = dayList(inner);

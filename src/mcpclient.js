@@ -12,12 +12,12 @@ export class McpClient {
     this.sid = null; this.protocol = null; this.nextId = 1; this.tools = null; this.initP = null;
   }
 
-  async rpc(method, params, notify = false) {
+  async rpc(method, params, notify = false, timeoutMs = this.timeoutMs) {
     const body = notify ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id: this.nextId++, method, params };
     const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${this.token}` };
     if (this.sid) headers['mcp-session-id'] = this.sid;
     if (this.protocol) headers['mcp-protocol-version'] = this.protocol;
-    const res = await fetch(this.url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(this.timeoutMs) });
+    const res = await fetch(this.url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
     const sid = res.headers.get('mcp-session-id');
     if (sid) this.sid = sid;
     const text = await res.text();
@@ -77,14 +77,14 @@ export class McpClient {
     return out;
   }
 
-  async call(name, args = {}, { retries = 6, deadline } = {}) {
+  async call(name, args = {}, { retries = 6, deadline, timeoutMs } = {}) {
     let attempt = 0;
     for (;;) {
       const t0 = Date.now();
       try {
         await this.init();
         const shaped = this.shape(name, args);
-        const r = await this.rpc('tools/call', { name, arguments: shaped });
+        const r = await this.rpc('tools/call', { name, arguments: shaped }, false, timeoutMs || this.timeoutMs);
         const text = (r?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
         if (r?.isError) { const e = new Error(`${name} error: ${text.slice(0, 500)}`); e.toolError = true; e.text = text; throw e; }
         let out = r?.structuredContent;
