@@ -181,6 +181,13 @@ export function shapeResult(tool, v) {
     // A map of weekday -> "day HH:MM" (kitchen_get_cutoffs) also becomes a list apps can .find() on,
     // and keeps its day keys: cutoffs.thu and cutoffs.find(c => c.delivery_day === 'Thursday') both work.
     if (isDayMap(inner)) out[k] = dayList(inner);
+    // A list of ids (helpdesk_search -> {ticket_ids:[...]}) also becomes a list of records under the
+    // plural name, so apps written for {tickets:[{ticket_id}]} can iterate it and read each one.
+    const ids = k.match(/^([a-z]+)_ids$/i);
+    if (ids && Array.isArray(inner) && inner.every((x) => typeof x === 'string' || typeof x === 'number')) {
+      const plural = `${ids[1]}s`;
+      if (!(plural in out)) out[plural] = inner.map((id) => ({ [`${ids[1]}_id`]: id, id }));
+    }
   }
   return out;
 }
