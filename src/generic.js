@@ -71,13 +71,13 @@ function loadPrevious(pid, order) {
 }
 
 // Build, gate and return {code, appFile, gate, cases}. Builder sees rule ids only on failure.
-export async function buildAndGate({ order, pid, version, mold, tools, probes, previous, cases, setStage, startedAt = Date.now() }) {
+export async function buildAndGate({ order, pid, version, mold, tools, probes, previous, cases, setStage, startedAt = Date.now(), changes = null }) {
   let feedback = null, last = null;
   for (let attempt = 0; keepBuilding(attempt, last, startedAt); attempt++) {
     if (attempt === MAX_BUILDS) log('ledger/gate.jsonl', { product: pid, version, step: 'extra attempts', note: `best attempt still fails ${last ? last.gate.moneyFails + ' money checks' : 'to load'}; trying again until ${BUILD_DEADLINE_MIN} min after the order` });
     setStage('building', 'implement', `builder writing app v${version} (attempt ${attempt + 1})`);
     let code;
-    try { ({ code } = await stage(order, pid, 'implement', () => writeApp({ mold, tools, probes, productId: pid, version, previous, feedback, attempt }))); }
+    try { ({ code } = await stage(order, pid, 'implement', () => writeApp({ mold, tools, probes, productId: pid, version, previous, feedback, attempt, changes }))); }
     catch (e) {
       if (e instanceof BudgetError) throw e;
       feedback = `The module was rejected: ${e.message}`;
@@ -193,7 +193,7 @@ export async function runChangeGeneric(order, { fw, product, setStage, REPO_URL 
   const fresh = await stage(order, pid, 'examine', () => writeChecks({ mold: { ...mold, examine_only_rules: focus.rules.map((r) => r.id) }, tools, probes: product.probes || [], productId: pid, version }));
   const cases = [...oldCases, ...fresh];
   const code0 = fs.readFileSync(old.appFile, 'utf8');
-  const built = await buildAndGate({ order, pid, version, mold, tools, probes: product.probes || [], previous: code0, cases, setStage });
+  const built = await buildAndGate({ order, pid, version, mold, tools, probes: product.probes || [], previous: code0, cases, setStage, changes: ruleChanges(old.mold, mold) });
   if (!built?.code || (built.failedGate && !releasable(built.gate))) throw new Error(`v${version} did not pass the gate; v${product.live} keeps serving`);
   // Blue-green: the new version is loaded beside the live one, then traffic switches.
   const live = writeAppFile(versionDir(pid, version), built.code);
@@ -218,6 +218,17 @@ function readChecks(pid, v) {
 
 function readme(pid, mold, version, g, REPO_URL) {
   return `# ${pid}\n\nBuilt and run by the delivery harness (${REPO_URL}).\n\n- Version: v${version}\n- \`mold.json\`: the source this version was built from (rules with sources; defaults marked).\n- \`app/app.mjs\`: decision code written by the builder model from the mold.\n- \`conversations/\`: the questions and answers behind the mold.\n- Holdout checks are kept by the harness, not here. Gate: ${g.passed}/${g.total} passed.\n\n${mold.purpose || ''}\n`;
+}
+
+// What a change order changed, rule by rule, for the builder: rules whose wording differs, new rules,
+// and the approval limit.
+export function ruleChanges(oldMold, mold) {
+  const txt = (r) => String(r?.text ?? r?.rule ?? '');
+  const was = new Map((oldMold?.rules || []).map((r) => [r.id, txt(r)]));
+  const out = (mold?.rules || []).filter((r) => txt(r) !== (was.get(r.id) ?? null)).map((r) => ({ id: r.id, was: was.has(r.id) ? was.get(r.id) : '(new rule)', now: txt(r) }));
+  const a = oldMold?.approvals || {}, b = mold?.approvals || {};
+  if (a.required_above !== b.required_above || !!a.inclusive_limit_needs_approval !== !!b.inclusive_limit_needs_approval) out.push({ id: 'approvals', was: `${a.inclusive_limit_needs_approval ? 'at or above' : 'above'} ${a.required_above}`, now: `${b.inclusive_limit_needs_approval ? 'at or above' : 'above'} ${b.required_above}` });
+  return out;
 }
 
 // ---------------- serving ----------------

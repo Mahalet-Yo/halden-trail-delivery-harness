@@ -51,11 +51,17 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
   // Every scalar field seen in this delivery's payload and reads, by name: the money guard uses it
   // to tell whose money moves, and io.lookup finds ids in it.
   const seen = {};
+  // Item names on the order lines read in this delivery, for the reader (see signals).
+  const lineNames = new Set();
+  const linePrices = new Map(); // item name -> price as the record writes it
   const remember = (v, depth = 0) => {
     if (depth > 6 || v == null) return;
     if (Array.isArray(v)) { v.slice(0, 20).forEach((x) => remember(x, depth + 1)); return; }
     if (typeof v !== 'object') return;
     for (const [k, x] of Object.entries(v)) {
+      if (/^(lines|line_items|items|meals|products)$/i.test(k) && Array.isArray(x)) {
+        for (const l of x.slice(0, 30)) { const n = l && typeof l === 'object' ? (l.item ?? l.name ?? l.meal ?? l.title ?? l.product) : null; if (typeof n === 'string' && n.trim()) { lineNames.add(n.trim()); if (l.price != null) linePrices.set(n.trim(), l.price); } }
+      }
       if (typeof x === 'string' || typeof x === 'number') { if (x !== '') (seen[k] ||= []).includes(x) || seen[k].push(x); }
       else remember(x, depth + 1);
     }
@@ -219,7 +225,36 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
     },
 
     // The mold's signals: the fixed list of things read from free text. Checks set them directly.
-    signals(text) { return io.extract(text, mold.signals || {}, mold.purpose || ''); },
+    // Customers name items loosely and apps match line names exactly (Larkspur run 4: "the fish" vs the
+    // line "fish pie"; the price was not found and every spoiled-fish ticket was deferred). The reader
+    // is given the order's own item names and answers with the matching one.
+    async signals(text) {
+      const names = [...lineNames].slice(0, 30);
+      const fields = { ...(mold.signals || {}) };
+      if (names.length) {
+        const list = names.map((n) => JSON.stringify(n)).join(', ');
+        for (const [k, d] of Object.entries(fields)) {
+          if (/item|meal|product|dish/i.test(`${k} ${d}`) && !/(^|_)(has|is|count|qty|quantity|number|kind|type)(_|$)/i.test(k)) {
+            fields[k] = `${d}. Answer with the closest of the order's own item names: ${list} (customers name items loosely or by part of the name, e.g. "the fish" for an item named "fish pie"). Use the customer's words only if none fits.`;
+          }
+        }
+      }
+      const out = await io.extract(text, fields, mold.purpose || '');
+      // The reader may still give the customer's words ("the fish"): map an item answer to the one order
+      // line that shares a word with it ("fish pie"). Several equally good lines, or none: left as it was.
+      if (names.length && out && typeof out === 'object') {
+        for (const k of Object.keys(fields)) {
+          const v = out[k];
+          if (typeof v !== 'string' || fields[k] === (mold.signals || {})[k] || names.includes(v)) continue;
+          // An answer that is a price ("12.50", "2 x 12.50"): the one line with that price.
+          const num = String(v).match(/(\d+[.,]\d{2})\s*$/);
+          const byPrice = num ? names.filter((n) => Number(String(linePrices.get(n)).replace(',', '.')) === Number(num[1].replace(',', '.'))) : [];
+          const best = matchLine(v, names) || (byPrice.length === 1 ? byPrice[0] : null);
+          if (best) out[k] = best;
+        }
+      }
+      return out;
+    },
 
     async requestApproval({ amount, subject, reason, resume, extra = null }) {
       const ap = mold.approvals || {};
@@ -372,6 +407,18 @@ export function enrichResume(resume) {
 }
 
 export { sha, canon };
+
+// The order line an item named loosely refers to: the one sharing the most words with it (case and a
+// plural s ignored; filler words and numbers do not count). null if none, or if two lines tie.
+const FILLER = new Set(['the', 'my', 'our', 'your', 'a', 'an', 'and', 'of', 'from', 'in', 'box', 'order', 'item', 'items', 'one', 'two', 'three', 'four', 'five', 'some', 'whole', 'was', 'were', 'missing', 'spoiled']);
+export function matchLine(said, names) {
+  const words = (x) => new Set(String(x).toLowerCase().split(/[^a-zÀ-ɏ]+/).map((w) => w.replace(/(ss|sh|ch|x)es$/, '$1').replace(/([^s])s$/, '$1')).filter((w) => w.length >= 3 && !FILLER.has(w)));
+  const w = words(said);
+  if (!w.size) return null;
+  const scored = names.map((n) => ({ n, k: [...words(n)].filter((x) => w.has(x)).length })).filter((x) => x.k > 0).sort((p, q) => q.k - p.k);
+  if (!scored.length || (scored[1] && scored[1].k === scored[0].k)) return null;
+  return scored[0].n;
+}
 
 // Payments made in this run: from state, and on first use from the world log since the run started
 // (a restart must not forget what was already paid).

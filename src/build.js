@@ -42,6 +42,12 @@ io (the only way to reach the world):
 Rules for the code:
 - Decide in plain code: dates, amounts, limits, caps and fees are arithmetic on record fields, never guesses.
 - An amount for one item (a refund, a credit, an approval for it) is that item's own price from its line in the records (match the item the message names), never the order's total, unless a rule says to use the total. If the item or its price cannot be found in the records, defer to a person and move no money.
+- Customers name items loosely ("the fish", "my curry", "sides"): match an order line when a word of the item (case and plural
+  ignored) appears in the line's name or description; if the order has exactly one line, that line is the item. Defer only
+  when no line matches. A customer who says the WHOLE order or box never arrived wants the order's total (then the approval
+  rule decides). A count in the message ("two meals", "2 x 12.50", "3 x 9.00") means that many of the item: the amount is the
+  count times the line's own price, never more than the line's qty. A message with two problems (a spoiled item and a missing item) gets each handled by its own rule.
+  When io.signals has no field for these, ask io.extract for it (e.g. {whole_order: "true if the whole order never arrived"}).
 - Read the record first (io.read), then the text (io.signals). Amounts come from records, never from the customer's text.
 - If information needed for a rule is missing, follow the mold (ask, or hand to a person); never assume.
 - When unsure whether a rule applies, take the safer path the mold names (hand to a person, ask, or decline) rather than moving money.
@@ -77,7 +83,7 @@ export function codeFrom(text) {
 }
 
 // Write (or rewrite) the app. `feedback` carries failed rule ids and failure kinds, never check inputs or values.
-export async function writeApp({ mold, tools, probes, productId, version, previous = null, feedback = null, attempt = 0 }) {
+export async function writeApp({ mold, tools, probes, productId, version, previous = null, feedback = null, attempt = 0, changes = null }) {
   const usable = new Set([...(mold.services?.read_tools || []), ...(mold.services?.act_tools || []).map((t) => t.name)]);
   const toolDocs = tools.filter((t) => usable.has(t.name));
   const user = [
@@ -85,6 +91,9 @@ export async function writeApp({ mold, tools, probes, productId, version, previo
     `TOOLS THE APP MAY USE:\n${JSON.stringify(toolDocs, null, 1).slice(0, 12000)}`,
     probes?.length ? `DATA SHAPES (read-only probes on a practice copy; real ids will differ):\n${JSON.stringify(probes, null, 1).slice(0, 8000)}` : '',
     previous ? `${feedback ? "YOUR BEST CODE SO FAR (fix it; keep what already works):" : "THE CURRENT VERSION (change it to follow the new mold; keep what still applies):"}\n\`\`\`js\n${previous}\n\`\`\`` : '',
+    // Larkspur run 4: the change made spoiled items a card refund; the mold said so, but v2 kept the old
+    // code's store credit. Name each changed rule beside the old code so no branch keeps the old wording.
+    previous && changes?.length ? `RULES THAT CHANGED (the current code follows the OLD wording: update EVERY branch, amount, reply text and onApproval step that used it):\n${changes.map((c) => `- ${c.id}: was "${c.was}"\n  now "${c.now}"`).join('\n')}` : '',
     feedback ? `YOUR LAST ATTEMPT FAILED:\n${feedback}\nFix it. You will not be shown the checks; re-read the rules named above.` : '',
     'Reply with the whole module in one ```js block and nothing else.',
   ].filter(Boolean).join('\n\n');

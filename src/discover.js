@@ -105,6 +105,10 @@ export async function discoverGeneric(order, fw, { productId, conversationLog })
       [money, 'Are there orders that must never be refunded or credited without a review?'],
       [lead, 'Which requests must always go to a person instead of being done automatically?'],
       [lead, 'What should happen when the same customer writes about the same problem twice?'],
+      [lead, 'What should happen when a customer got a meal or item containing an allergen they had told us about?'],
+      // Larkspur run 4: the office rule was never disclosed (nobody asked who it applies to), so office refunds
+      // went out without the approval they needed. Asked of everyone: any of them may own a customer group.
+      ...people.map((p) => [p, 'Do any customers, such as offices or businesses, have their own rules for refunds, credits or approvals?']),
     ];
     for (const [p, q] of std) if (!suggested.some((s) => s.question === q)) suggested.push({ persona_id: p.id, question: q, why: 'standard question' });
   }
