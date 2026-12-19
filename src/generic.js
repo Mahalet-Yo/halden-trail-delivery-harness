@@ -8,7 +8,7 @@ import { chat, BudgetError } from './llm.js';
 import { discoverGeneric, compileMold, normaliseMold, catalog } from './discover.js';
 import { writeApp, syntaxCheck } from './build.js';
 import { writeChecks, gate, verdict, builderFeedback, mutationTest, referee } from './examiner.js';
-import { runApp, loadApp, writeAppFile, SafetyError, enrichResume } from './runtime.js';
+import { runApp, loadApp, writeAppFile, SafetyError, enrichResume, makeIo } from './runtime.js';
 import { openHome, openIssue, closeIssue, commitStage } from './home.js';
 import { state, save, log, DATA, withLock } from './store.js';
 
@@ -229,8 +229,39 @@ export async function serveGeneric(product, version, args, world) {
   if (kind === decided || /approval\.(decided|approved|rejected)/.test(kind)) return onApprovalEvent(product, args.payload || {}, world, args);
   const mapped = mapKind(kind, v.mold);
   if (mapped !== kind) log('deliveries.jsonl', { product: product.product_id, request_id: args.request_id, kind_received: kind, kind_mapped: mapped, why: 'closest delivery kind in the mold by shared words' });
-  const r = await runApp(mod, { product: product.product_id, version, mold: v.mold, world, delivery: { ...args, kind: mapped, kind_received: kind } });
+  const dup = await mergeRepeat(product, v, args, world);
+  if (dup) return dup;
+  const r = await runApp(mod, { product: product.product_id, version, mold: v.mold, world, delivery: { ...args, kind: mapped, kind_received: kind }, autoApprove: true });
   return { status: r.status, summary: r.summary };
+}
+
+// A second ticket about the same order is the same complaint written again (Larkspur run 4: LK-16
+// "still waiting on the refund for box LKO-15" was handled as a new complaint instead of merged into
+// LK-15). The first ticket for an order in this run is kept; a later one is merged into it, through
+// the runtime's guards. If the mold has no merge tool, or the merge fails, the app decides as usual.
+async function mergeRepeat(product, v, args, world) {
+  const p = args.payload || {};
+  const tid = p.ticket_id, oid = p.order_id;
+  if (!tid || !oid || !/ticket/i.test(String(args.kind || ''))) return null;
+  const merge = (v.mold.services?.act_tools || []).find((t) => /merge/i.test(t.name));
+  if (!merge) return null;
+  const firsts = (state.ticketByOrder ||= {});
+  const key = `${state.run_id || ''}|${oid}`;
+  if (!firsts[key]) { firsts[key] = tid; save(); return null; }
+  const first = firsts[key];
+  if (first === tid) return null;
+  const props = Object.keys((typeof world.props === 'function' && world.props(merge.name)) || world.tools?.[merge.name]?.inputSchema?.properties || {});
+  const into = props.find((k) => /into|target|primary|keep|parent/i.test(k)) || 'into_ticket_id';
+  const from = props.find((k) => k !== into && /ticket/i.test(k)) || 'ticket_id';
+  try {
+    const io = makeIo({ product: product.product_id, version: v.version, mold: v.mold, world, delivery: { ...args } });
+    await io.act(merge.name, { [from]: tid, [into]: first });
+  } catch (e) {
+    log('errors.jsonl', { where: 'merge repeat', ticket: tid, into: first, error: e.message });
+    return null;
+  }
+  log('deliveries.jsonl', { product: product.product_id, request_id: args.request_id, merged: tid, into: first, why: `same order ${oid}` });
+  return { status: 'handled', summary: `${tid} is about the same order ${oid} as ${first}: merged into ${first}` };
 }
 
 // The mold names delivery kinds from discovery; the world may name them a little differently

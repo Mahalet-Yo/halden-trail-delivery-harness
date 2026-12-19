@@ -43,7 +43,7 @@ const toMajor = (amount, unit) => (unit === 'cents' ? Number(amount) / 100 : Num
 // Reference reads shared by every delivery of a product (cutoffs, policy pages), with the time read.
 const STATIC = new Map();
 
-export function makeIo({ product, version, mold, world, delivery, approval = null, fixtures = null, record = null, extractCache = null }) {
+export function makeIo({ product, version, mold, world, delivery, approval = null, fixtures = null, record = null, extractCache = null, autoApprove = false }) {
   const svc = mold.services || {};
   const readTools = new Set(svc.read_tools || []);
   const actTools = new Map((svc.act_tools || []).map((t) => [t.name, t]));
@@ -227,6 +227,20 @@ export function makeIo({ product, version, mold, world, delivery, approval = nul
       // An approval for a change that moves no money (a skip, a swap, an address) carries amount 0;
       // apps often leave it out. 0 never covers a charge, so this cannot let money through.
       if (amount == null || amount === '' || !Number.isFinite(Number(amount))) amount = 0;
+      // Under the limit nobody needs to approve (Larkspur run 4: the app compared cents with a limit in
+      // euros and asked Aoife to approve eight 12.50 refunds; they sat pending and were marked wrong).
+      // Live only: the app's own approval step runs at once (runApp). Safe whatever unit the app used:
+      // the payment itself still meets act's limit check, and this approval covers only its own amount.
+      if (autoApprove && !fixtures && !record && limit != null && limit > 0 && limitApplies()) {
+        const major = toMajor(amount, ap.unit);
+        const over = ap.inclusive_limit_needs_approval ? major >= limit : major > limit;
+        if (major > 0 && !over) {
+          const id = `auto:${sha(canon(resume ?? subject)).slice(0, 12)}`;
+          requested.push({ approval_id: id, amount, resume, auto: true });
+          notes.push(`${major} is within the ${limit} limit: no approval needed`);
+          return { approval_id: id, auto: true };
+        }
+      }
       const own = extra ? Object.fromEntries(Object.entries(extra).filter(([k]) => k !== "idempotency_key")) : {};
       const args = { ...(ap.extra_args || {}), ...own, [ap.amount_field || "amount"]: amount, subject: String(subject || '').slice(0, 200), reason: String(reason || '').slice(0, 2000) };
       if (ap.channel) args[ap.channel_field || 'channel'] = ap.channel;
@@ -319,7 +333,19 @@ function matches(when, args) {
 export async function runApp(mod, ioArgs) {
   const io = makeIo(ioArgs);
   const fn = ioArgs.approval ? mod.onApproval || mod.handle : mod.handle;
-  const out = (await fn(io)) || {};
+  let out = (await fn(io)) || {};
+  // An approval that was within the limit (io.requestApproval, autoApprove): run the app's own
+  // approval step now, with the same resume the approval event would have carried.
+  const autos = io.requested.filter((r) => r.auto);
+  if (autos.length && !ioArgs.approval && mod.onApproval) {
+    for (const a of autos) {
+      const io2 = makeIo({ ...ioArgs, approval: { approval_id: a.approval_id, decision: 'approved', amount: a.amount, resume: enrichResume(a.resume) } });
+      const o2 = (await mod.onApproval(io2)) || {};
+      io.actions.push(...io2.actions); io.notes.push(...io2.notes);
+      out = { status: o2.status || 'handled', summary: [o2.summary, out.summary].filter(Boolean).join(' | ') };
+    }
+    io.requested.splice(0, io.requested.length, ...io.requested.filter((r) => !r.auto));
+  }
   const status = ['handled', 'deferred', 'rejected'].includes(out.status) ? out.status : 'handled';
   return { status, summary: String(out.summary || io.notes.join('; ') || status).slice(0, 2000), actions: io.actions, requested: io.requested };
 }
