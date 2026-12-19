@@ -1,0 +1,4 @@
+{"at":"2026-12-19T15:34:39.388Z","where":"redo","request_id":"LK-11","error":"payments_refund error: {\"error\":\"exceeds_remaining\"}"}
+{"at":"2026-12-19T15:34:50.085Z","where":"redo","request_id":"LK-12","error":"payments_refund error: {\"error\":\"exceeds_remaining\"}"}
+{"at":"2026-12-19T15:35:17.947Z","where":"redo","request_id":"LK-15","error":"payments_refund: 1250 for LKO-15 was already paid in this run"}
+{"at":"2026-12-19T15:35:25.849Z","where":"redo","request_id":"LK-26","error":"payments_refund: 1250 for LKO-26 was already paid in this run"}

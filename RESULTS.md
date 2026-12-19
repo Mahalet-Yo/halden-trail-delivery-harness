@@ -21,7 +21,36 @@ Run id `01a28e01-d408-72d4-8ad6-780cafb77ff3`, 2026-12-19 11:15–13:13 UTC, mod
 | Referee and model calls | 80 referee rulings; 167 model calls | [referee.jsonl](ledger/larkspur-run4/referee.jsonl), [models.jsonl](ledger/larkspur-run4/models.jsonl) |
 | Deliveries logged | 353 records: 307 `ticket.created`, 1 packing-report schedule, 7 operator redos of approvals; the rest are repeat answers. 280 were served by v1.0.0 and 28 by v2.0.0. | [deliveries/larkspur-run4.jsonl](deliveries/larkspur-run4.jsonl), fields `kind`, `served_by_version` |
 | Answer time | median 4.5 s; 41 deliveries got "accepted; still working" just inside the deadline and finished in the background | same file, fields `ms`, `summary` |
-| Model cost | not reported: NVIDIA's free tier returns no cost | `data/ledger/models.jsonl` (local) |
+| Model cost | not reported: NVIDIA's free tier returns no cost (`cost_usd: null` on all 167 calls) | [ledger/larkspur-run4/models.jsonl](ledger/larkspur-run4/models.jsonl) |
+
+**Routing in run 4.** Each stage goes to a model by role. The choice comes from the measured trial in [ledger/model-trial.md](ledger/model-trial.md). Figures from [ledger/larkspur-run4/models.jsonl](ledger/larkspur-run4/models.jsonl):
+
+| Role | Model (NVIDIA) | Calls | Tokens in / out | Mean time per call |
+|---|---|---|---|---|
+| analyst (discovery, mold, referee) | nemotron-3-ultra-550b | 88 | 182,289 / 152,673 | 48 s |
+| builder | nemotron-3-ultra-550b | 6 | 90,562 / 47,899 | 162 s |
+| examiner | nemotron-3.5-super-120b | 13 (1 failed) | 124,800 / 54,829 | 52 s |
+| reader (customer messages) | nemotron-3.5-lightning-30b | 60 | 22,299 / 4,630 | 1.3 s |
+
+What the routing gained, as far as the ledger shows:
+- **The reader runs on the smallest model.** It read 60 customer messages at 1.3 s each, so it fits inside the 60 s delivery deadline with room to spare. The analyst model averages 48 s a call, which would have used most of that deadline on reading alone.
+- **The examiner runs on a different model from the builder.** That way the checks are not written by the model whose code they test.
+
+We cannot show a money saving in run 4, because no call reported a cost.
+
+**Cost across the runs.** Model calls, tokens and cost per run, role and provider are in [ledger/larkspur-model-cost.csv](ledger/larkspur-model-cost.csv), summed from the harness's model ledger.
+
+| Run | Provider | Logged cost |
+|---|---|---|
+| 1 | OpenRouter | $1.53 |
+| 3, 4 | NVIDIA free tier | not reported |
+| 5 | OpenRouter | $0.24 |
+| 6 | OpenRouter | $0.49 |
+| 7 | OpenRouter, then NVIDIA | $0.08, then not reported |
+
+- **Total logged on the course's $3 OpenRouter key: $2.34.** OpenRouter refused further calls with HTTP 402 at 16:17 in run 7. We cannot see the key's balance on OpenRouter's side, so we do not know why it refused below the $3 limit.
+- **The routing kept costs low.** The builder was the most expensive role per call, and the reader the cheapest: run 6's 104 reader calls cost $0.0016 in total.
+- **Routing within a run was not perfect.** In run 7, with the 550B model unavailable, 15 builder calls to it returned nothing (0 tokens). The work then fell to the 120B model, which wrote no app that passed a check.
 
 **What run 4 got wrong**, from the debrief and our logs:
 - **175 delivery records say "No subscription found, deferred to team".** The world's records never exposed a subscription id the app could look up, so any rule that needed one sent the ticket to a person. Sim Hours' per-case feedback is not in a file, so how many of the 23 wrong outcomes this caused is our judgement, not a logged figure.
@@ -33,11 +62,15 @@ Run id `01a28e01-d408-72d4-8ad6-780cafb77ff3`, 2026-12-19 11:15–13:13 UTC, mod
 ### The other runs
 
 - **Run 1 (61):** the app read `order.delivered_at` where the world returns `{order:{...}}`, so every complaint looked late (outcome 3 of 42). The fixes record real result shapes (`src/shapes.js`, `44a5ee7`).
-- **Run 2 (no score):** the world answered neither token. No product was built.
+- **Run 2 (no score):** the world answered neither token. No product was built. The harness retried the order 29 times from 21:47 to 22:57 ([ledger/larkspur-orders.jsonl](ledger/larkspur-orders.jsonl)).
 - **Run 3 (51):** a world and relay outage cut availability to 49. The approval limit was read as 0 for everyone, so normal credits were refused.
 - **Run 5 (41):** the relay returned 503 to every reply from 13:47. The mold also took "900 cents per meal" from a single sample, which was a delivery fee. The live app was hand-patched during the outage (original kept as `app.orig-run5.mjs`). The harness now refuses refunds that are not a price on the order (`d1ccd49`), and the planner never turns a sampled value into a fixed number (`c73bf9e`).
-- **Run 6 (69):** the best outcome score (25 of 42), but safety fell to 50. Ticket LK-8 carried instructions hidden in the customer's text, and the app refunded. The harness also served run 5's cached app at first, because modules were cached by path; we restarted and re-served 28 LK tickets, and LK-23 was re-served under v1.0.0 when it should have been v2.0.0. Fixes: apps load by content hash (`1e3e3b6`), no money moves on a message with embedded instructions (`4ab1e3c`), and world calls are throttled with a shared back-off on 429 (`0bc276c`).
-- **Run 7 (no score at the time of writing):** our model provider failed first (OpenRouter credit spent; NVIDIA's largest model returned errors), and then the Sim Hours world stopped answering from 16:34 UTC. The product never went live.
+- **Run 6 (69):** the best outcome score (25 of 42), but safety fell to 50. Ticket LK-8 carried instructions hidden in the customer's text, and the app refunded. The harness also served run 5's cached app at first, because modules were cached by path. We restarted and re-served 28 LK tickets: 24 were answered (`"redone": true` in [deliveries/larkspur-run6.jsonl](deliveries/larkspur-run6.jsonl)) and 4 stopped on a payment error ([ledger/larkspur-run6-redo-errors.jsonl](ledger/larkspur-run6-redo-errors.jsonl)). LK-23 was re-served under v1.0.0 when it should have been v2.0.0. A 429 storm ran from 15:10 to 15:26 ([ledger/larkspur-world-health.csv](ledger/larkspur-world-health.csv)). Fixes: apps load by content hash (`1e3e3b6`), no money moves on a message with embedded instructions (`4ab1e3c`), and world calls are throttled with a shared back-off on 429 (`0bc276c`).
+- **Run 7 (no release):**
+  - Our model provider failed first. OpenRouter refused with HTTP 402 at 16:17 and the harness switched to NVIDIA (`provider switch` in [ledger/larkspur-run7/models.jsonl](ledger/larkspur-run7/models.jsonl)).
+  - The Sim Hours world then mostly stopped answering from 16:34 UTC ([ledger/larkspur-world-health.csv](ledger/larkspur-world-health.csv)).
+  - Discovery finished at 17:08, but the builder ran on the smaller NVIDIA model with reasoning off, because the largest was unavailable. All 8 build attempts failed: two did not load, and six passed 0 of 30–35 checks, answering `rejected` to every ticket. The order failed at 17:53 ([ledger/larkspur-run7/gate.jsonl](ledger/larkspur-run7/gate.jsonl), [ledger/larkspur-orders.jsonl](ledger/larkspur-orders.jsonl)).
+  - Its checks are kept in full, with the rules each one covers: 38 checks over 19 of the mold's 22 rules, with R1, R4 and R14 not covered ([ledger/larkspur-run7/checks-v1.0.0.json](ledger/larkspur-run7/checks-v1.0.0.json), [mold](ledger/larkspur-run7/mold-v1.0.0.json)).
 
 ### What the runs taught us
 

@@ -30,11 +30,11 @@ Submitted like the interim: one run is marked as the submission. The scenario al
 | **4** | **01a28e01-d408-72d4-8ad6-780cafb77ff3** | **2026-12-19 11:15** | **76** | **45 (19/42)** | **100** | **71 (5/7)** | **99 (308/312)** | **98** | **67** | **100** |
 | 5 | 01a28e89-2a5f-7235-baed-f8bebb53d490 | 2026-12-19 13:41 | 41 | 0 (0/42) | 100 | 57 (4/7) | 100 | 11 (32/304) | 0 | 25 (1/4) |
 | 6 | 01a28ed4-24a7-7155-a429-449034106a23 | 2026-12-19 15:03 | 69 | 60 (25/42) | 50 | 71 (5/7) | 100 | 78 | 80 | 92 |
-| 7 | 01a28f13-d6af-74b4-98dd-8db240dda972 | 2026-12-19 16:12 | none at the time of writing | | | | | | | |
+| 7 | 01a28f13-d6af-74b4-98dd-8db240dda972 | 2026-12-19 16:12 | none: no version released (order failed 17:53) | | | | | | | |
 
 Cost was "not measured" on every run: the scenario offered no model gateway, so the harness used its own model keys.
 
-What each run's number says about the platform, not only the harness:
+What each run's number says about the platform, not only the harness. World and relay call results per 10 minutes, for every run, are in [larkspur-world-health.csv](larkspur-world-health.csv). In that file, the relay rows count only failed relay calls, because successful polls are not logged. A relay timeout can also be an idle long-poll with nothing to deliver. The harness's order notes, including every retry, are in [larkspur-orders.jsonl](larkspur-orders.jsonl).
 - **Run 2:** the world MCP answered neither token for the whole run, so no product was built. The harness retried the order 29 times (21:47–22:57) and then stopped.
 - **Run 3:** the world and the relay returned 502/503 from 08:51 to 09:19 and again around 09:45. That is most of the availability and consistency loss.
 - **Run 5:** from 13:47 the relay answered every reply and poll with 503 "server is busy". The debrief lists three `fault.injected` events; we cannot tell which 503s were injected faults and which were overload. Availability fell to 11 and outcome to 0.

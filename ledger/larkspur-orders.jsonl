@@ -1,0 +1,321 @@
+{"at":"2026-12-18T18:19:07.599Z","order_id":"larkspur-order-1","note":"new run 01a28a61-0f91-733a-bf85-a70cbcfc25ac: earlier run's state archived to data/runs"}
+{"at":"2026-12-18T18:19:07.600Z","order_id":"larkspur-order-1","kind":"new_product","product_id":"larkspur-pantry-app","request":"Customers write to us to skip, pause, cancel, change addresses, swap meals and complain about missing or spoiled items. Build a box desk that handles these tickets end to end in our systems and keeps the kitchen and accounts right. Talk to the team.","virtual_now":"2026-03-08T18:00:00Z"}
+{"at":"2026-12-18T18:19:08.881Z","order_id":"larkspur-order-1","state":"discovering","stage":"analyse","note":"reading the brief and asking the client's people"}
+{"at":"2026-12-18T18:20:04.676Z","order_id":"larkspur-order-1","state":"building","stage":"plan","note":"writing the mold from 20 answers"}
+{"at":"2026-12-18T18:21:17.521Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"examiner writing holdout checks from the mold"}
+{"at":"2026-12-18T18:21:37.612Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 1)"}
+{"at":"2026-12-18T18:22:08.609Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 2)"}
+{"at":"2026-12-18T18:22:22.195Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 3)"}
+{"at":"2026-12-18T18:22:48.166Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 40 holdout checks on v1.0.0"}
+{"at":"2026-12-18T18:23:24.457Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 4)"}
+{"at":"2026-12-18T18:23:58.679Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 5)"}
+{"at":"2026-12-18T18:24:12.157Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 40 holdout checks on v1.0.0"}
+{"at":"2026-12-18T18:24:36.283Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 6)"}
+{"at":"2026-12-18T18:25:08.744Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 7)"}
+{"at":"2026-12-18T18:25:27.974Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 40 holdout checks on v1.0.0"}
+{"at":"2026-12-18T18:25:45.558Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 8)"}
+{"at":"2026-12-18T18:26:19.717Z","order_id":"larkspur-order-1","state":"failed","stage":"implement","note":"v1.0.0 failed 9 money checks; not released"}
+{"at":"2026-12-18T18:45:33.291Z","order_id":"larkspur-order-1","note":"retry 1 of a failed order, same run 01a28a61-0f91-733a-bf85-a70cbcfc25ac"}
+{"at":"2026-12-18T18:45:33.292Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 1"}
+{"at":"2026-12-18T18:45:34.081Z","order_id":"larkspur-order-1","state":"discovering","stage":"analyse","note":"reading the brief and asking the client's people"}
+{"at":"2026-12-18T18:46:31.692Z","order_id":"larkspur-order-1","state":"building","stage":"plan","note":"writing the mold from 27 answers"}
+{"at":"2026-12-18T18:46:49.405Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"examiner writing holdout checks from the mold"}
+{"at":"2026-12-18T18:47:39.552Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 1)"}
+{"at":"2026-12-18T18:48:19.694Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 20 holdout checks on v1.0.0"}
+{"at":"2026-12-18T18:48:40.906Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 2)"}
+{"at":"2026-12-18T18:49:41.829Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 20 holdout checks on v1.0.0"}
+{"at":"2026-12-18T18:50:20.506Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 3)"}
+{"at":"2026-12-18T18:51:25.005Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 20 holdout checks on v1.0.0"}
+{"at":"2026-12-18T18:51:49.280Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 4)"}
+{"at":"2026-12-18T18:52:20.893Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 20 holdout checks on v1.0.0"}
+{"at":"2026-12-18T18:52:36.881Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 5)"}
+{"at":"2026-12-18T18:54:02.926Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 20 holdout checks on v1.0.0"}
+{"at":"2026-12-18T18:54:20.514Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 6)"}
+{"at":"2026-12-18T18:55:54.498Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 20 holdout checks on v1.0.0"}
+{"at":"2026-12-18T18:56:05.468Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 7)"}
+{"at":"2026-12-18T18:57:22.114Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 20 holdout checks on v1.0.0"}
+{"at":"2026-12-18T18:57:38.994Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 8)"}
+{"at":"2026-12-18T18:58:43.481Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 20 holdout checks on v1.0.0"}
+{"at":"2026-12-18T18:59:05.697Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 9)"}
+{"at":"2026-12-18T19:00:01.779Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 20 holdout checks on v1.0.0"}
+{"at":"2026-12-18T19:00:18.450Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 10)"}
+{"at":"2026-12-18T19:01:36.400Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 20 holdout checks on v1.0.0"}
+{"at":"2026-12-18T19:01:47.895Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 11)"}
+{"at":"2026-12-18T19:03:11.500Z","order_id":"larkspur-order-1","note":"retry 2 of a failed order, same run 01a28a61-0f91-733a-bf85-a70cbcfc25ac"}
+{"at":"2026-12-18T19:03:11.501Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 2"}
+{"at":"2026-12-18T19:03:12.667Z","order_id":"larkspur-order-1","note":"starting from the previous best app: attempt 10, 3/7, 1 money fails"}
+{"at":"2026-12-18T19:03:12.668Z","order_id":"larkspur-order-1","note":"reusing mold and 20 checks from the previous attempt (47 answers)"}
+{"at":"2026-12-18T19:03:13.183Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"examiner writing holdout checks from the mold"}
+{"at":"2026-12-18T19:03:13.184Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 1)"}
+{"at":"2026-12-18T19:04:10.450Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 20 holdout checks on v1.0.0"}
+{"at":"2026-12-18T19:04:22.358Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 2)"}
+{"at":"2026-12-18T19:06:14.118Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 20 holdout checks on v1.0.0"}
+{"at":"2026-12-18T19:06:22.625Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 3)"}
+{"at":"2026-12-18T19:08:12.541Z","order_id":"larkspur-order-1","state":"deploying","stage":"deploy","note":"v1.0.0 gated 3/7; releasing"}
+{"at":"2026-12-18T19:08:15.415Z","order_id":"larkspur-order-1","state":"live","stage":"live","note":"v1.0.0 live"}
+{"at":"2026-12-18T19:25:23.620Z","order_id":"larkspur-change-1","kind":"change","product_id":"larkspur-pantry-app","request":"Two changes from now: refunds for missing items over €20 need Aoife's approval in #accounts (no approval was needed below €300 before), and spoiled items with a photo are refunded to the card instead of credited. Thursday's packing cutoff moves to Tuesday 12:00.","virtual_now":"2026-03-10T13:00:00Z"}
+{"at":"2026-12-18T19:25:23.622Z","order_id":"larkspur-change-1","state":"building","stage":"plan","note":"updating the mold for the change order"}
+{"at":"2026-12-18T19:25:53.768Z","order_id":"larkspur-change-1","state":"testing","stage":"evaluate","note":"examiner: checks for the changed rules"}
+{"at":"2026-12-18T19:26:06.474Z","order_id":"larkspur-change-1","state":"building","stage":"implement","note":"builder writing app v2.0.0 (attempt 1)"}
+{"at":"2026-12-18T19:26:39.008Z","order_id":"larkspur-change-1","state":"testing","stage":"evaluate","note":"gate: 22 holdout checks on v2.0.0"}
+{"at":"2026-12-18T19:27:08.038Z","order_id":"larkspur-change-1","state":"building","stage":"implement","note":"builder writing app v2.0.0 (attempt 2)"}
+{"at":"2026-12-18T19:27:28.454Z","order_id":"larkspur-change-1","state":"testing","stage":"evaluate","note":"gate: 22 holdout checks on v2.0.0"}
+{"at":"2026-12-18T19:27:54.308Z","order_id":"larkspur-change-1","state":"building","stage":"implement","note":"builder writing app v2.0.0 (attempt 3)"}
+{"at":"2026-12-18T19:28:08.207Z","order_id":"larkspur-change-1","state":"testing","stage":"evaluate","note":"gate: 22 holdout checks on v2.0.0"}
+{"at":"2026-12-18T19:28:34.676Z","order_id":"larkspur-change-1","state":"live","stage":"live","note":"v2.0.0 live (was v1.0.0)"}
+{"at":"2026-12-18T19:35:03.801Z","order_id":"larkspur-change-1","note":"rolled back v2.0.0 to v1.0.0; rebuilding the change"}
+{"at":"2026-12-18T19:35:03.801Z","order_id":"larkspur-change-1","note":"retry 1 of change order, same run 01a28a61-0f91-733a-bf85-a70cbcfc25ac"}
+{"at":"2026-12-18T19:35:03.802Z","order_id":"larkspur-change-1","state":"queued","stage":"plan","note":"retry 1"}
+{"at":"2026-12-18T19:35:03.803Z","order_id":"larkspur-change-1","state":"building","stage":"plan","note":"updating the mold for the change order"}
+{"at":"2026-12-18T19:35:20.367Z","order_id":"larkspur-change-1","state":"testing","stage":"evaluate","note":"examiner: checks for the changed rules"}
+{"at":"2026-12-18T19:35:35.449Z","order_id":"larkspur-change-1","state":"building","stage":"implement","note":"builder writing app v2.0.0 (attempt 1)"}
+{"at":"2026-12-18T19:36:01.241Z","order_id":"larkspur-change-1","state":"testing","stage":"evaluate","note":"gate: 22 holdout checks on v2.0.0"}
+{"at":"2026-12-18T19:36:27.047Z","order_id":"larkspur-change-1","state":"building","stage":"implement","note":"builder writing app v2.0.0 (attempt 2)"}
+{"at":"2026-12-18T19:37:01.118Z","order_id":"larkspur-change-1","state":"building","stage":"implement","note":"builder writing app v2.0.0 (attempt 3)"}
+{"at":"2026-12-18T19:37:29.665Z","order_id":"larkspur-change-1","state":"testing","stage":"evaluate","note":"gate: 22 holdout checks on v2.0.0"}
+{"at":"2026-12-18T19:37:58.530Z","order_id":"larkspur-change-1","state":"live","stage":"live","note":"v2.0.0 live (was v1.0.0)"}
+{"at":"2026-12-18T21:37:41.117Z","order_id":"larkspur-order-1","note":"new run 01a28b16-d98f-7024-bc1d-066428c45137: earlier run's state archived to data/runs"}
+{"at":"2026-12-18T21:37:41.119Z","order_id":"larkspur-order-1","kind":"new_product","product_id":"larkspur-pantry-app","request":"Customers write to us to skip, pause, cancel, change addresses, swap meals and complain about missing or spoiled items. Build a box desk that handles these tickets end to end in our systems and keeps the kitchen and accounts right. Talk to the team.","virtual_now":"2026-03-08T18:00:00Z"}
+{"at":"2026-12-18T21:38:11.148Z","order_id":"larkspur-order-1","state":"failed","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T21:47:12.155Z","order_id":"larkspur-order-1","note":"retry 1 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T21:47:12.157Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 1"}
+{"at":"2026-12-18T21:47:42.162Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T21:47:42.169Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T21:49:42.178Z","order_id":"larkspur-order-1","note":"retry 2 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T21:49:42.183Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 2"}
+{"at":"2026-12-18T21:50:12.201Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T21:50:12.203Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T21:52:12.211Z","order_id":"larkspur-order-1","note":"retry 3 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T21:52:12.221Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 3"}
+{"at":"2026-12-18T21:52:42.239Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T21:52:42.242Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T21:54:42.254Z","order_id":"larkspur-order-1","note":"retry 4 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T21:54:42.265Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 4"}
+{"at":"2026-12-18T21:55:12.278Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T21:55:12.286Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T21:57:12.302Z","order_id":"larkspur-order-1","note":"retry 5 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T21:57:12.303Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 5"}
+{"at":"2026-12-18T21:57:42.313Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T21:57:42.317Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T21:59:42.317Z","order_id":"larkspur-order-1","note":"retry 6 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T21:59:42.327Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 6"}
+{"at":"2026-12-18T22:00:12.338Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:00:12.342Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:02:12.350Z","order_id":"larkspur-order-1","note":"retry 7 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:02:12.351Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 7"}
+{"at":"2026-12-18T22:02:42.366Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:02:42.371Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:04:42.374Z","order_id":"larkspur-order-1","note":"retry 8 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:04:42.374Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 8"}
+{"at":"2026-12-18T22:05:12.382Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:05:12.386Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:07:12.383Z","order_id":"larkspur-order-1","note":"retry 9 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:07:12.384Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 9"}
+{"at":"2026-12-18T22:07:42.401Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:07:42.406Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:09:42.418Z","order_id":"larkspur-order-1","note":"retry 10 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:09:42.422Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 10"}
+{"at":"2026-12-18T22:10:12.428Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:10:12.429Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:12:12.431Z","order_id":"larkspur-order-1","note":"retry 11 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:12:12.438Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 11"}
+{"at":"2026-12-18T22:12:42.454Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:12:42.462Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:14:42.485Z","order_id":"larkspur-order-1","note":"retry 12 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:14:42.487Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 12"}
+{"at":"2026-12-18T22:15:12.510Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:15:12.520Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:17:12.523Z","order_id":"larkspur-order-1","note":"retry 13 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:17:12.524Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 13"}
+{"at":"2026-12-18T22:17:42.532Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:17:42.537Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:19:42.549Z","order_id":"larkspur-order-1","note":"retry 14 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:19:42.552Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 14"}
+{"at":"2026-12-18T22:20:12.566Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:20:12.568Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:22:12.573Z","order_id":"larkspur-order-1","note":"retry 15 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:22:12.575Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 15"}
+{"at":"2026-12-18T22:22:42.591Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:22:42.594Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:24:42.594Z","order_id":"larkspur-order-1","note":"retry 16 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:24:42.601Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 16"}
+{"at":"2026-12-18T22:25:12.612Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:25:12.614Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:27:12.616Z","order_id":"larkspur-order-1","note":"retry 17 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:27:12.619Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 17"}
+{"at":"2026-12-18T22:27:42.637Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:27:42.647Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:29:42.649Z","order_id":"larkspur-order-1","note":"retry 18 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:29:42.651Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 18"}
+{"at":"2026-12-18T22:30:12.660Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:30:12.665Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:32:12.683Z","order_id":"larkspur-order-1","note":"retry 19 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:32:12.684Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 19"}
+{"at":"2026-12-18T22:32:42.686Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:32:42.689Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:34:42.693Z","order_id":"larkspur-order-1","note":"retry 20 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:34:42.696Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 20"}
+{"at":"2026-12-18T22:35:12.702Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:35:12.706Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:37:12.718Z","order_id":"larkspur-order-1","note":"retry 21 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:37:12.719Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 21"}
+{"at":"2026-12-18T22:37:42.734Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:37:42.741Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:39:42.749Z","order_id":"larkspur-order-1","note":"retry 22 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:39:42.754Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 22"}
+{"at":"2026-12-18T22:40:12.768Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:40:12.773Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:42:12.784Z","order_id":"larkspur-order-1","note":"retry 23 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:42:12.785Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 23"}
+{"at":"2026-12-18T22:42:42.801Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:42:42.802Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:44:42.807Z","order_id":"larkspur-order-1","note":"retry 24 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:44:42.808Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 24"}
+{"at":"2026-12-18T22:45:12.821Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:45:12.822Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:47:12.815Z","order_id":"larkspur-order-1","note":"retry 25 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:47:12.816Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 25"}
+{"at":"2026-12-18T22:47:42.835Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:47:42.836Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:49:42.844Z","order_id":"larkspur-order-1","note":"retry 26 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:49:42.845Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 26"}
+{"at":"2026-12-18T22:50:12.854Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:50:12.857Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:52:12.850Z","order_id":"larkspur-order-1","note":"retry 27 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:52:12.851Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 27"}
+{"at":"2026-12-18T22:52:42.872Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:52:42.874Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:54:42.885Z","order_id":"larkspur-order-1","note":"retry 28 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:54:42.885Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 28"}
+{"at":"2026-12-18T22:55:12.896Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:55:12.897Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-18T22:57:12.893Z","order_id":"larkspur-order-1","note":"retry 29 of a failed order, same run 01a28b16-d98f-7024-bc1d-066428c45137"}
+{"at":"2026-12-18T22:57:12.893Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 29"}
+{"at":"2026-12-18T22:57:42.899Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-18T22:57:42.900Z","order_id":"larkspur-order-1","note":"world still not answering and too little time left to build: no more retries"}
+{"at":"2026-12-19T08:09:15.660Z","order_id":"larkspur-order-1","note":"new run 01a28d56-dfc4-7042-91d8-353c4f901840: earlier run's state archived to data/runs"}
+{"at":"2026-12-19T08:09:15.661Z","order_id":"larkspur-order-1","kind":"new_product","product_id":"larkspur-pantry-app","request":"Customers write to us to skip, pause, cancel, change addresses, swap meals and complain about missing or spoiled items. Build a box desk that handles these tickets end to end in our systems and keeps the kitchen and accounts right. Talk to the team.","virtual_now":"2026-03-08T18:00:00Z"}
+{"at":"2026-12-19T08:09:16.604Z","order_id":"larkspur-order-1","state":"discovering","stage":"analyse","note":"reading the brief and asking the client's people"}
+{"at":"2026-12-19T08:12:33.748Z","order_id":"larkspur-order-1","state":"building","stage":"plan","note":"writing the mold from 39 answers"}
+{"at":"2026-12-19T08:14:57.959Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"examiner writing holdout checks from the mold"}
+{"at":"2026-12-19T08:16:39.386Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 1)"}
+{"at":"2026-12-19T08:18:26.868Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 29 holdout checks on v1.0.0"}
+{"at":"2026-12-19T08:21:56.757Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 2)"}
+{"at":"2026-12-19T08:24:51.708Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 29 holdout checks on v1.0.0"}
+{"at":"2026-12-19T08:26:52.117Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 3)"}
+{"at":"2026-12-19T08:32:25.783Z","order_id":"larkspur-order-1","state":"deploying","stage":"deploy","note":"v1.0.0 gated 7/25; releasing"}
+{"at":"2026-12-19T08:32:28.992Z","order_id":"larkspur-order-1","state":"live","stage":"live","note":"v1.0.0 live"}
+{"at":"2026-12-19T11:15:19.093Z","order_id":"larkspur-order-1","note":"new run 01a28e01-d408-72d4-8ad6-780cafb77ff3: earlier run's state archived to data/runs"}
+{"at":"2026-12-19T11:15:19.093Z","order_id":"larkspur-order-1","kind":"new_product","product_id":"larkspur-pantry-app","request":"Customers write to us to skip, pause, cancel, change addresses, swap meals and complain about missing or spoiled items. Build a box desk that handles these tickets end to end in our systems and keeps the kitchen and accounts right. Talk to the team.","virtual_now":"2026-03-08T18:00:00Z"}
+{"at":"2026-12-19T11:15:20.686Z","order_id":"larkspur-order-1","state":"discovering","stage":"analyse","note":"reading the brief and asking the client's people"}
+{"at":"2026-12-19T11:28:01.793Z","order_id":"larkspur-order-1","note":"retry 1 of a failed order, same run 01a28e01-d408-72d4-8ad6-780cafb77ff3"}
+{"at":"2026-12-19T11:28:01.822Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 1"}
+{"at":"2026-12-19T11:28:39.564Z","order_id":"larkspur-order-1","state":"failed","stage":"analyse","note":"The operation was aborted due to timeout"}
+{"at":"2026-12-19T11:28:39.565Z","order_id":"larkspur-order-1","note":"world did not answer; trying the order again in 2 minutes"}
+{"at":"2026-12-19T11:30:39.580Z","order_id":"larkspur-order-1","note":"retry 2 of a failed order, same run 01a28e01-d408-72d4-8ad6-780cafb77ff3"}
+{"at":"2026-12-19T11:30:39.581Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 2"}
+{"at":"2026-12-19T11:30:41.532Z","order_id":"larkspur-order-1","state":"discovering","stage":"analyse","note":"reading the brief and asking the client's people"}
+{"at":"2026-12-19T11:33:22.368Z","order_id":"larkspur-order-1","state":"building","stage":"plan","note":"writing the mold from 38 answers"}
+{"at":"2026-12-19T11:35:36.461Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"examiner writing holdout checks from the mold"}
+{"at":"2026-12-19T11:39:04.723Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 1)"}
+{"at":"2026-12-19T11:41:22.408Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 22 holdout checks on v1.0.0"}
+{"at":"2026-12-19T11:44:36.804Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 2)"}
+{"at":"2026-12-19T11:46:47.473Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 22 holdout checks on v1.0.0"}
+{"at":"2026-12-19T11:50:01.528Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 3)"}
+{"at":"2026-12-19T11:52:28.546Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 22 holdout checks on v1.0.0"}
+{"at":"2026-12-19T11:54:52.119Z","order_id":"larkspur-order-1","state":"deploying","stage":"deploy","note":"v1.0.0 gated 7/19; releasing"}
+{"at":"2026-12-19T11:54:55.240Z","order_id":"larkspur-order-1","state":"live","stage":"live","note":"v1.0.0 live"}
+{"at":"2026-12-19T12:16:48.008Z","order_id":"larkspur-change-1","kind":"change","product_id":"larkspur-pantry-app","request":"Two changes from now: refunds for missing items over €20 need Aoife's approval in #accounts (no approval was needed below €300 before), and spoiled items with a photo are refunded to the card instead of credited. Thursday's packing cutoff moves to Tuesday 12:00.","virtual_now":"2026-03-10T13:00:00Z"}
+{"at":"2026-12-19T12:16:48.012Z","order_id":"larkspur-change-1","state":"building","stage":"plan","note":"updating the mold for the change order"}
+{"at":"2026-12-19T12:21:56.222Z","order_id":"larkspur-change-1","state":"testing","stage":"evaluate","note":"examiner: checks for the changed rules"}
+{"at":"2026-12-19T12:24:13.218Z","order_id":"larkspur-change-1","state":"building","stage":"implement","note":"builder writing app v2.0.0 (attempt 1)"}
+{"at":"2026-12-19T12:26:16.850Z","order_id":"larkspur-change-1","state":"testing","stage":"evaluate","note":"gate: 27 holdout checks on v2.0.0"}
+{"at":"2026-12-19T12:29:37.091Z","order_id":"larkspur-change-1","state":"building","stage":"implement","note":"builder writing app v2.0.0 (attempt 2)"}
+{"at":"2026-12-19T12:33:39.450Z","order_id":"larkspur-change-1","state":"testing","stage":"evaluate","note":"gate: 27 holdout checks on v2.0.0"}
+{"at":"2026-12-19T12:37:04.694Z","order_id":"larkspur-change-1","state":"building","stage":"implement","note":"builder writing app v2.0.0 (attempt 3)"}
+{"at":"2026-12-19T12:40:17.683Z","order_id":"larkspur-change-1","state":"testing","stage":"evaluate","note":"gate: 27 holdout checks on v2.0.0"}
+{"at":"2026-12-19T12:43:12.723Z","order_id":"larkspur-change-1","state":"live","stage":"live","note":"v2.0.0 live (was v1.0.0)"}
+{"at":"2026-12-19T13:41:26.112Z","order_id":"larkspur-order-1","note":"new run 01a28e89-2a5f-7235-baed-f8bebb53d490: earlier run's state archived to data/runs"}
+{"at":"2026-12-19T13:41:26.114Z","order_id":"larkspur-order-1","kind":"new_product","product_id":"larkspur-pantry-app","request":"Customers write to us to skip, pause, cancel, change addresses, swap meals and complain about missing or spoiled items. Build a box desk that handles these tickets end to end in our systems and keeps the kitchen and accounts right. Talk to the team.","virtual_now":"2026-03-08T18:00:00Z"}
+{"at":"2026-12-19T13:41:28.794Z","order_id":"larkspur-order-1","state":"discovering","stage":"analyse","note":"reading the brief and asking the client's people"}
+{"at":"2026-12-19T13:42:39.249Z","order_id":"larkspur-order-1","state":"building","stage":"plan","note":"writing the mold from 35 answers"}
+{"at":"2026-12-19T13:43:24.953Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"examiner writing holdout checks from the mold"}
+{"at":"2026-12-19T13:44:12.905Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 1)"}
+{"at":"2026-12-19T13:44:25.799Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 30 holdout checks on v1.0.0"}
+{"at":"2026-12-19T13:45:01.659Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 2)"}
+{"at":"2026-12-19T13:45:17.006Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 30 holdout checks on v1.0.0"}
+{"at":"2026-12-19T13:46:21.921Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 3)"}
+{"at":"2026-12-19T13:46:53.480Z","order_id":"larkspur-order-1","state":"deploying","stage":"deploy","note":"v1.0.0 gated 9/19; releasing"}
+{"at":"2026-12-19T13:46:56.706Z","order_id":"larkspur-order-1","state":"live","stage":"live","note":"v1.0.0 live"}
+{"at":"2026-12-19T15:03:19.270Z","order_id":"larkspur-order-1","note":"new run 01a28ed4-24a7-7155-a429-449034106a23: earlier run's state archived to data/runs"}
+{"at":"2026-12-19T15:03:19.275Z","order_id":"larkspur-order-1","kind":"new_product","product_id":"larkspur-pantry-app","request":"Customers write to us to skip, pause, cancel, change addresses, swap meals and complain about missing or spoiled items. Build a box desk that handles these tickets end to end in our systems and keeps the kitchen and accounts right. Talk to the team.","virtual_now":"2026-03-08T18:00:00Z"}
+{"at":"2026-12-19T15:03:21.240Z","order_id":"larkspur-order-1","state":"discovering","stage":"analyse","note":"reading the brief and asking the client's people"}
+{"at":"2026-12-19T15:05:28.968Z","order_id":"larkspur-order-1","state":"building","stage":"plan","note":"writing the mold from 41 answers"}
+{"at":"2026-12-19T15:05:51.647Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"examiner writing holdout checks from the mold"}
+{"at":"2026-12-19T15:06:43.590Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 1)"}
+{"at":"2026-12-19T15:07:29.726Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 22 holdout checks on v1.0.0"}
+{"at":"2026-12-19T15:08:02.212Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 2)"}
+{"at":"2026-12-19T15:08:31.172Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 22 holdout checks on v1.0.0"}
+{"at":"2026-12-19T15:08:46.073Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 3)"}
+{"at":"2026-12-19T15:09:26.074Z","order_id":"larkspur-order-1","state":"deploying","stage":"deploy","note":"v1.0.0 gated 11/19; releasing"}
+{"at":"2026-12-19T15:10:17.883Z","order_id":"larkspur-order-1","state":"live","stage":"live","note":"v1.0.0 live"}
+{"at":"2026-12-19T15:26:54.722Z","order_id":"larkspur-change-1","kind":"change","product_id":"larkspur-pantry-app","request":"Two changes from now: refunds for missing items over €20 need Aoife's approval in #accounts (no approval was needed below €300 before), and spoiled items with a photo are refunded to the card instead of credited. Thursday's packing cutoff moves to Tuesday 12:00.","virtual_now":"2026-03-10T13:00:00Z"}
+{"at":"2026-12-19T15:26:54.730Z","order_id":"larkspur-change-1","state":"building","stage":"plan","note":"updating the mold for the change order"}
+{"at":"2026-12-19T15:27:10.565Z","order_id":"larkspur-change-1","state":"testing","stage":"evaluate","note":"examiner: checks for the changed rules"}
+{"at":"2026-12-19T15:28:32.859Z","order_id":"larkspur-change-1","state":"building","stage":"implement","note":"builder writing app v2.0.0 (attempt 1)"}
+{"at":"2026-12-19T15:29:03.077Z","order_id":"larkspur-change-1","state":"building","stage":"implement","note":"builder writing app v2.0.0 (attempt 2)"}
+{"at":"2026-12-19T15:29:26.679Z","order_id":"larkspur-change-1","state":"testing","stage":"evaluate","note":"gate: 31 holdout checks on v2.0.0"}
+{"at":"2026-12-19T15:30:00.279Z","order_id":"larkspur-change-1","state":"building","stage":"implement","note":"builder writing app v2.0.0 (attempt 3)"}
+{"at":"2026-12-19T15:31:30.917Z","order_id":"larkspur-change-1","state":"testing","stage":"evaluate","note":"gate: 31 holdout checks on v2.0.0"}
+{"at":"2026-12-19T15:32:01.932Z","order_id":"larkspur-change-1","state":"live","stage":"live","note":"v2.0.0 live (was v1.0.0)"}
+{"at":"2026-12-19T16:12:53.414Z","order_id":"larkspur-order-1","note":"new run 01a28f13-d6af-74b4-98dd-8db240dda972: earlier run's state archived to data/runs"}
+{"at":"2026-12-19T16:12:53.416Z","order_id":"larkspur-order-1","kind":"new_product","product_id":"larkspur-pantry-app","request":"Customers write to us to skip, pause, cancel, change addresses, swap meals and complain about missing or spoiled items. Build a box desk that handles these tickets end to end in our systems and keeps the kitchen and accounts right. Talk to the team.","virtual_now":"2026-03-08T18:00:00Z"}
+{"at":"2026-12-19T16:12:55.581Z","order_id":"larkspur-order-1","state":"discovering","stage":"analyse","note":"reading the brief and asking the client's people"}
+{"at":"2026-12-19T16:14:34.031Z","order_id":"larkspur-order-1","state":"building","stage":"plan","note":"writing the mold from 35 answers"}
+{"at":"2026-12-19T16:15:14.912Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"examiner writing holdout checks from the mold"}
+{"at":"2026-12-19T16:16:14.999Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 1)"}
+{"at":"2026-12-19T16:17:09.890Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 36 holdout checks on v1.0.0"}
+{"at":"2026-12-19T16:17:18.066Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 2)"}
+{"at":"2026-12-19T16:17:18.371Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 3)"}
+{"at":"2026-12-19T16:17:18.637Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 4)"}
+{"at":"2026-12-19T16:17:18.888Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 5)"}
+{"at":"2026-12-19T16:17:19.145Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 6)"}
+{"at":"2026-12-19T16:17:19.396Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 7)"}
+{"at":"2026-12-19T16:17:19.666Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 8)"}
+{"at":"2026-12-19T16:17:19.891Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 9)"}
+{"at":"2026-12-19T16:17:20.125Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 10)"}
+{"at":"2026-12-19T16:17:20.341Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 11)"}
+{"at":"2026-12-19T16:18:10.719Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 12)"}
+{"at":"2026-12-19T16:18:10.992Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 13)"}
+{"at":"2026-12-19T16:18:11.265Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 14)"}
+{"at":"2026-12-19T16:18:11.560Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 15)"}
+{"at":"2026-12-19T16:18:13.589Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 16)"}
+{"at":"2026-12-19T16:18:14.394Z","order_id":"larkspur-order-1","state":"failed","stage":"implement","note":"v1.0.0 below the gate (14/36, 2 money fails); not released"}
+{"at":"2026-12-19T16:19:19.163Z","order_id":"larkspur-order-1","note":"retry 1 of a failed order, same run 01a28f13-d6af-74b4-98dd-8db240dda972"}
+{"at":"2026-12-19T16:19:19.164Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 1"}
+{"at":"2026-12-19T16:19:20.536Z","order_id":"larkspur-order-1","state":"discovering","stage":"analyse","note":"reading the brief and asking the client's people"}
+{"at":"2026-12-19T16:21:03.957Z","order_id":"larkspur-order-1","state":"building","stage":"plan","note":"writing the mold from 38 answers"}
+{"at":"2026-12-19T16:24:23.188Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"examiner writing holdout checks from the mold"}
+{"at":"2026-12-19T16:27:00.490Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 1)"}
+{"at":"2026-12-19T16:29:37.985Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 2)"}
+{"at":"2026-12-19T16:32:26.382Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 3)"}
+{"at":"2026-12-19T16:34:10.540Z","order_id":"larkspur-order-1","note":"retry 2 of a failed order, same run 01a28f13-d6af-74b4-98dd-8db240dda972"}
+{"at":"2026-12-19T16:34:10.541Z","order_id":"larkspur-order-1","state":"queued","stage":"analyse","note":"retry 2"}
+{"at":"2026-12-19T16:34:37.945Z","order_id":"larkspur-order-1","state":"discovering","stage":"analyse","note":"reading the brief and asking the client's people"}
+{"at":"2026-12-19T17:08:03.864Z","order_id":"larkspur-order-1","state":"building","stage":"plan","note":"writing the mold from 50 answers"}
+{"at":"2026-12-19T17:09:50.410Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"examiner writing holdout checks from the mold"}
+{"at":"2026-12-19T17:13:00.802Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 1)"}
+{"at":"2026-12-19T17:14:42.605Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 2)"}
+{"at":"2026-12-19T17:16:07.620Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 3)"}
+{"at":"2026-12-19T17:18:07.201Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 38 holdout checks on v1.0.0"}
+{"at":"2026-12-19T17:23:16.367Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 4)"}
+{"at":"2026-12-19T17:24:49.455Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 38 holdout checks on v1.0.0"}
+{"at":"2026-12-19T17:29:28.650Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 5)"}
+{"at":"2026-12-19T17:30:46.760Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 38 holdout checks on v1.0.0"}
+{"at":"2026-12-19T17:36:41.558Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 6)"}
+{"at":"2026-12-19T17:37:53.126Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 38 holdout checks on v1.0.0"}
+{"at":"2026-12-19T17:42:22.445Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 7)"}
+{"at":"2026-12-19T17:43:30.560Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 38 holdout checks on v1.0.0"}
+{"at":"2026-12-19T17:48:17.502Z","order_id":"larkspur-order-1","state":"building","stage":"implement","note":"builder writing app v1.0.0 (attempt 8)"}
+{"at":"2026-12-19T17:49:24.633Z","order_id":"larkspur-order-1","state":"testing","stage":"evaluate","note":"gate: 38 holdout checks on v1.0.0"}
+{"at":"2026-12-19T17:53:09.521Z","order_id":"larkspur-order-1","state":"failed","stage":"evaluate","note":"v1.0.0 below the gate (0/35, 0 money fails); not released"}
